@@ -1,0 +1,67 @@
+plugins { id("com.android.application") }
+
+val repository = rootProject.projectDir
+val sdl3Java = repository.resolve("third_party/rexglue-sdk/thirdparty/sdl3/android-project/app/src/main/java")
+
+// SDL3's Java side must match the libSDL3.so built from the SDK's submodule.
+val prepareSdlJava by tasks.registering(Copy::class) {
+    from(sdl3Java)
+    into(layout.buildDirectory.dir("generated/sdl-java"))
+}
+
+// Launcher art (arte/) and the PC port's settings template, packaged at build time.
+val prepareArt by tasks.registering(Copy::class) {
+    from(repository.resolve("arte")) {
+        include("fondo_panoramico.jpg", "fondo_cuadrado.jpg", "iconos/icono_*.png")
+        eachFile { path = name }
+    }
+    into(layout.buildDirectory.dir("generated/arte/drawable-nodpi"))
+    includeEmptyDirs = false
+}
+val prepareAssets by tasks.registering(Copy::class) {
+    from(repository.resolve("third_party/outrun/packaging/outrun.toml"))
+    from(repository.resolve("arte")) { include("bso.*") }
+    into(layout.buildDirectory.dir("generated/assets"))
+}
+
+android {
+    namespace = "es.kbretro.ferrari"
+    compileSdk = 37
+    defaultConfig {
+        applicationId = "es.kbretro.ferrari"
+        minSdk = 30
+        targetSdk = 37
+        val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+        versionCode = runNumber ?: 1
+        versionName = "0.1.${runNumber ?: 0}"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    // A fixed key keeps every build installable over the previous one.
+    val keystore = providers.environmentVariable("FERRARI_KEYSTORE").orNull
+    if (keystore != null) {
+        signingConfigs {
+            create("fija") {
+                storeFile = file(keystore)
+                storePassword = providers.environmentVariable("FERRARI_SIGN_PASSWORD").get()
+                keyAlias = "ferrari"
+                keyPassword = providers.environmentVariable("FERRARI_SIGN_PASSWORD").get()
+            }
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("fija")
+    } else {
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("debug")
+    }
+    buildTypes.getByName("release") { isMinifyEnabled = false }
+    // The GPU plugin is loaded from the folder of librexruntime.so: keep the libraries extracted.
+    packaging { jniLibs { useLegacyPackaging = true } }
+    sourceSets["main"].java.directories.add(layout.buildDirectory.dir("generated/sdl-java").get().asFile.path)
+    sourceSets["main"].res.directories.add(layout.buildDirectory.dir("generated/arte").get().asFile.path)
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/assets").get().asFile.path)
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    lint { abortOnError = false }
+}
+
+tasks.named("preBuild") { dependsOn(prepareSdlJava, prepareArt, prepareAssets) }

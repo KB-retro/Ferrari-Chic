@@ -1,0 +1,45 @@
+package es.kbretro.ferrari;
+
+import android.content.Context;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.view.InputDevice;
+
+/** Vibración del juego: al mando si tiene motor; si no, al móvil. Nivel 0-3. */
+final class Vibracion {
+    private final Context contexto;
+    private int nivel;
+    private long ultima;
+
+    Vibracion(Context c) { contexto = c.getApplicationContext(); }
+    void nivel(int n) { nivel = n; }
+
+    void motores(int izquierda, int derecha) {
+        if (nivel <= 0) return;
+        int fuerza = Math.max(izquierda, derecha);
+        Vibrator v = vibrador();
+        if (v == null || !v.hasVibrator()) return;
+        if (fuerza == 0) { v.cancel(); return; }
+        long ahora = android.os.SystemClock.uptimeMillis();
+        if (ahora - ultima < 60) return;
+        ultima = ahora;
+        float escala = new float[] { 0f, 0.45f, 0.75f, 1f }[Math.min(3, nivel)];
+        int amplitud = Math.max(1, Math.min(255, Math.round(fuerza / 65535f * 255f * escala)));
+        try {
+            v.vibrate(VibrationEffect.createOneShot(120, amplitud));
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private Vibrator vibrador() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d == null || (d.getSources() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD) continue;
+            VibratorManager m = d.getVibratorManager();
+            if (m != null && m.getVibratorIds().length > 0) return m.getDefaultVibrator();
+        }
+        VibratorManager m = (VibratorManager) contexto.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+        return m != null ? m.getDefaultVibrator() : null;
+    }
+}

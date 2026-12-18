@@ -1,0 +1,25 @@
+package es.kbretro.ferrari;
+
+/** Puente con libmain.so (native/ferrari_android.cpp). */
+final class Nativo {
+    private Nativo() {}
+
+    // Botones XInput (bits del mando de Xbox 360).
+    static final int ARRIBA = 0x0001, ABAJO = 0x0002, IZQUIERDA = 0x0004, DERECHA = 0x0008,
+            START = 0x0010, BACK = 0x0020, LB = 0x0100, RB = 0x0200,
+            A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000;
+
+    /** Estado del mando táctil: botones, dirección -1..1 y gatillos 0..1. */
+    static native void tactil(int botones, float direccion, float acelerador, float freno);
+    /** Pulsa unos botones durante ms milisegundos (pausa, por ejemplo). */
+    static native void pulsar(int botones, int ms);
+
+    static volatile Vibracion vibracion;
+
+    /** Llamado desde el juego (hilo nativo): fuerza de los dos motores, 0..65535. */
+    @SuppressWarnings("unused")
+    static void vibrar(int izquierda, int derecha) {
+        Vibracion v = vibracion;
+        if (v != null) v.motores(izquierda, derecha);
+    }
+}

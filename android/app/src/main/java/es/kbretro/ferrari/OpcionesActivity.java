@@ -1,0 +1,249 @@
+package es.kbretro.ferrari;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Opciones por secciones (Juego, Imagen, Controles, Rendimiento, Créditos), guardadas al
+ *  momento. Con mando: arriba/abajo elige, izquierda/derecha o Ⓐ cambia, L1/R1 cambia de
+ *  sección y Ⓑ vuelve. «Calidad gráfica» abre directamente la sección Imagen. */
+public final class OpcionesActivity extends Activity {
+    static final String SECCION = "seccion";
+    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Rendimiento", "Créditos" };
+
+    private int seccion;
+    private LinearLayout pestanas, filas;
+
+    /** Una fila «nombre  ◀ valor ▶». */
+    private interface Valor { int leer(); void poner(int v); }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        try { Ajustes.prepararToml(this); } catch (java.io.IOException ignored) { }
+        seccion = getIntent().getIntExtra(SECCION, 0);
+
+        FrameLayout raiz = new FrameLayout(this);
+        ImageView fondo = new ImageView(this);
+        fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        fondo.setImageResource(getResources().getIdentifier("fondo_panoramico", "drawable", getPackageName()));
+        fondo.setAlpha(0.35f);
+        raiz.setBackgroundColor(Estilo.FONDO);
+        raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(Estilo.panel(this));
+        int p = Estilo.dp(this, 14);
+        panel.setPadding(p, p, p, p);
+        pestanas = new LinearLayout(this);
+        pestanas.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.addView(pestanas);
+        ScrollView desplazar = new ScrollView(this);
+        desplazar.setFocusable(false);
+        filas = new LinearLayout(this);
+        filas.setOrientation(LinearLayout.VERTICAL);
+        desplazar.addView(filas);
+        LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);
+        lpd.topMargin = Estilo.dp(this, 10);
+        panel.addView(desplazar, lpd);
+        TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 12, Estilo.TENUE, false);
+        ayuda.setGravity(Gravity.CENTER);
+        panel.addView(ayuda);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+        int m = Estilo.dp(this, 22);
+        lp.setMargins(m * 2, m, m * 2, m);
+        raiz.addView(panel, lp);
+        setContentView(raiz);
+        Estilo.pantallaCompleta(this);
+        mostrar();
+    }
+
+    private void mostrar() {
+        pestanas.removeAllViews();
+        for (int i = 0; i < SECCIONES.length; i++) {
+            final int n = i;
+            TextView t = Estilo.texto(this, SECCIONES[i], 15, i == seccion ? Estilo.TEXTO : Estilo.TENUE, true);
+            t.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 6), Estilo.dp(this, 12), Estilo.dp(this, 6));
+            if (i == seccion) t.setBackground(Estilo.fondo(this, Color.argb(160, 255, 64, 160), 12));
+            t.setOnClickListener(v -> { seccion = n; mostrar(); });
+            pestanas.addView(t);
+        }
+        filas.removeAllViews();
+        Context c = this;
+        switch (seccion) {
+            case 0:
+                fila("Música del lanzador", new String[] { "No", "Sí" }, new Valor() {
+                    public int leer() { return Ajustes.musica(c) ? 1 : 0; }
+                    public void poner(int v) { Ajustes.prefs(c).edit().putBoolean("musica", v == 1).apply(); }
+                });
+                fila("Vibración del juego", new String[] { "No", "Suave", "Media", "Fuerte" }, pref("vibracion", 2));
+                toml("Volumen inicial del juego corregido", "outrun_audio_initial_volume", new String[] { "No", "Sí" },
+                        new String[] { "false", "true" });
+                restablecer();
+                break;
+            case 1:
+                toml("Escala de resolución", "resolution_scale", new String[] { "1x", "2x", "3x" },
+                        new String[] { "1", "2", "3" });
+                toml("Sincronización vertical", "vsync", new String[] { "No", "Sí" }, new String[] { "false", "true" });
+                toml("Contador de FPS", "show_fps", new String[] { "No", "Sí" }, new String[] { "false", "true" });
+                toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
+                        new String[] { "0", "1", "2", "3" });
+                nota("Por ahora se usa el renderizador Vulkan clásico del SDK. 2x y 3x piden una GPU de gama alta.");
+                restablecer();
+                break;
+            case 2:
+                fila("Controles táctiles", new String[] { "Sin mando", "Siempre", "Nunca" }, pref("tactiles", 0));
+                fila("Dirección", new String[] { "Botones", "Inclinar el móvil" }, pref("direccion", 0));
+                fila("Opacidad de los botones", new String[] { "30 %", "45 %", "60 %", "75 %", "90 %" }, new Valor() {
+                    public int leer() { return Math.max(0, Math.min(4, (Ajustes.opacidad(c) - 30) / 15)); }
+                    public void poner(int v) { Ajustes.prefs(c).edit().putInt("opacidad", 30 + v * 15).apply(); }
+                });
+                fila("Vibración al tocar", new String[] { "No", "Suave", "Media", "Fuerte" }, pref("vibracion_tactil", 1));
+                nota("Teclado físico: W acelera, S frena, A/D giran, Intro = Start, Espacio = Ⓐ.");
+                restablecer();
+                break;
+            case 3:
+                fila("Rendimiento sostenido", new String[] { "No", "Sí" }, new Valor() {
+                    public int leer() { return Ajustes.rendimientoSostenido(c) ? 1 : 0; }
+                    public void poner(int v) { Ajustes.prefs(c).edit().putBoolean("sostenido", v == 1).apply(); }
+                });
+                nota("Evita bajones por calor en sesiones largas, a cambio de algo menos de potencia máxima.");
+                restablecer();
+                break;
+            default:
+                nota("OutRun Online Arcade · Android Edition\n@Cerebrosolido · KB-retro\n\n"
+                        + "Recomp de PC: CaiusCodes (OutRun Online Arcade XBLA PC Recomp)\n"
+                        + "ReXGlue: Tom Clay y colaboradores, basado en Xenia\n"
+                        + "Lanzador y controles basados en Underground (nfsux-android)\n"
+                        + "SDL3\n\nOutRun es una marca de SEGA. Proyecto de fans sin relación con SEGA.");
+                break;
+        }
+        if (filas.getChildCount() > 0) filas.getChildAt(0).requestFocus();
+    }
+
+    private Valor pref(final String clave, final int porDefecto) {
+        final Context c = this;
+        return new Valor() {
+            public int leer() { return Ajustes.prefs(c).getInt(clave, porDefecto); }
+            public void poner(int v) { Ajustes.prefs(c).edit().putInt(clave, v).apply(); }
+        };
+    }
+
+    private void toml(String nombre, final String clave, String[] textos, final String[] valores) {
+        final Context c = this;
+        fila(nombre, textos, new Valor() {
+            public int leer() {
+                String v = Ajustes.leer(c, clave, valores[0]);
+                for (int i = 0; i < valores.length; i++) if (valores[i].equals(v)) return i;
+                return 0;
+            }
+            public void poner(int v) { Ajustes.poner(c, clave, valores[v]); }
+        });
+    }
+
+    private void fila(String nombre, final String[] textos, final Valor valor) {
+        LinearLayout f = new LinearLayout(this);
+        f.setGravity(Gravity.CENTER_VERTICAL);
+        int p = Estilo.dp(this, 10);
+        f.setPadding(p * 2, p, p * 2, p);
+        f.setBackground(Estilo.fondo(this, Color.argb(120, 40, 30, 72), 12));
+        TextView t = Estilo.texto(this, nombre, 15, Estilo.TEXTO, false);
+        f.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView v = Estilo.texto(this, "", 15, Estilo.CIAN, true);
+        f.addView(v);
+        final Runnable pintar = () -> v.setText("◀  " + textos[Math.max(0, Math.min(textos.length - 1, valor.leer()))] + "  ▶");
+        pintar.run();
+        f.setTag(new Object[] { textos, valor, pintar });
+        f.setOnClickListener(view -> cambiar(view, 1));
+        Estilo.foco(f, 12);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Estilo.dp(this, 6);
+        filas.addView(f, lp);
+    }
+
+    private static void cambiar(View fila, int paso) {
+        Object tag = fila.getTag();
+        if (!(tag instanceof Object[])) return;
+        Object[] o = (Object[]) tag;
+        String[] textos = (String[]) o[0];
+        Valor valor = (Valor) o[1];
+        int n = textos.length;
+        valor.poner(((valor.leer() + paso) % n + n) % n);
+        ((Runnable) o[2]).run();
+    }
+
+    private void nota(String texto) {
+        TextView t = Estilo.texto(this, texto, 13, Estilo.TENUE, false);
+        t.setPadding(Estilo.dp(this, 20), Estilo.dp(this, 8), Estilo.dp(this, 20), Estilo.dp(this, 8));
+        filas.addView(t);
+    }
+
+    private void restablecer() {
+        android.widget.Button b = Estilo.boton(this, "Restablecer esta sección", false);
+        b.setOnClickListener(v -> {
+            android.content.SharedPreferences.Editor e = Ajustes.prefs(this).edit();
+            switch (seccion) {
+                case 0:
+                    e.remove("musica").remove("vibracion");
+                    Ajustes.poner(this, "outrun_audio_initial_volume", "true");
+                    break;
+                case 1:
+                    Ajustes.poner(this, "resolution_scale", "1");
+                    Ajustes.poner(this, "vsync", "true");
+                    Ajustes.poner(this, "show_fps", "false");
+                    Ajustes.poner(this, "outrun_hud", "0");
+                    break;
+                case 2: e.remove("tactiles").remove("direccion").remove("opacidad").remove("vibracion_tactil"); break;
+                case 3: e.remove("sostenido"); break;
+                default: break;
+            }
+            e.apply();
+            mostrar();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = Estilo.dp(this, 8);
+        filas.addView(b, lp);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean abajo = e.getAction() == KeyEvent.ACTION_DOWN;
+        View foco = getCurrentFocus();
+        if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) {
+            if (abajo) {
+                seccion = (seccion + (k == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : SECCIONES.length - 1)) % SECCIONES.length;
+                mostrar();
+            }
+            return true;
+        }
+        if ((k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) && foco != null
+                && foco.getTag() instanceof Object[]) {
+            if (abajo) cambiar(foco, k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            return true;
+        }
+        if (k == KeyEvent.KEYCODE_BUTTON_A) {
+            if (!abajo && foco != null) foco.performClick();
+            return true;
+        }
+        if (k == KeyEvent.KEYCODE_BUTTON_B) {
+            if (!abajo) finish();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override public void onWindowFocusChanged(boolean tiene) {
+        super.onWindowFocusChanged(tiene);
+        if (tiene) Estilo.pantallaCompleta(this);
+    }
+}

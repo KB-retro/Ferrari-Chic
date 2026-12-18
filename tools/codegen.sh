@@ -12,7 +12,7 @@ HOST="$ROOT/build/host"
 mkdir -p "$ROOT/build"
 [ -f "$OUT/private/assets/default.xex" ] || { echo "Falta default.xex: python3 tools/preparar_juego.py <paquete>"; exit 1; }
 
-CC=${CC:-clang} CXX=${CXX:-clang++}
+CC=${CC:-clang-20} CXX=${CXX:-clang++-20}
 cmake -S "$SDK" -B "$HOST" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
   -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2 \

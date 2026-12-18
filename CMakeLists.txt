@@ -24,3 +24,6 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/outrun/generated/default/
 endif()
 
 add_subdirectory(third_party/outrun)
+
+# Puente con la app (mando táctil, vibración): native/ferrari_android.cpp.
+target_sources(outrun PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/native/ferrari_android.cpp")

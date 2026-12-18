@@ -1,0 +1,216 @@
+package es.kbretro.ferrari;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.input.InputManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
+import android.widget.TextView;
+
+import org.libsdl.app.SDLActivity;
+
+/** El juego: SDL3 lleva la ventana Vulkan, el mando y el audio; encima van los
+ *  controles táctiles y el botón ☰ del menú rápido. Corre en su propio proceso
+ *  (:juego) para que volver al lanzador lo cierre limpio. */
+public final class JuegoActivity extends SDLActivity {
+    private ControlesTactiles tactiles;
+    private TextView botonMenu;
+    private AlertDialog menu;
+    private InputManager.InputDeviceListener oyenteMandos;
+    private long menuCerradoEn;
+
+    @Override protected void onCreate(Bundle b) {
+        // Antes de cargar las bibliotecas: dónde están el juego, las partidas y outrun.toml.
+        try {
+            android.system.Os.setenv("FERRARI_DATA", Ajustes.carpeta(this).getAbsolutePath(), true);
+            android.system.Os.setenv("HOME", Ajustes.carpeta(this).getAbsolutePath(), true);
+        } catch (android.system.ErrnoException e) {
+            android.util.Log.e("Ferrari", "setenv", e);
+        }
+        Errores.empezar(this);
+        super.onCreate(b);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::abrirMenu);
+        }
+        if (Ajustes.rendimientoSostenido(this)) {
+            try { getWindow().setSustainedPerformanceMode(true); } catch (RuntimeException ignored) { }
+        }
+        Nativo.vibracion = new Vibracion(this);
+        Nativo.vibracion.nivel(Ajustes.vibracion(this));
+
+        tactiles = new ControlesTactiles(this);
+        mLayout.addView(tactiles, new ViewGroup.LayoutParams(-1, -1));
+        crearBotonMenu();
+        InputManager im = (InputManager) getSystemService(INPUT_SERVICE);
+        if (im != null) {
+            oyenteMandos = new InputManager.InputDeviceListener() {
+                @Override public void onInputDeviceAdded(int id) { actualizarTactiles(); }
+                @Override public void onInputDeviceRemoved(int id) { actualizarTactiles(); }
+                @Override public void onInputDeviceChanged(int id) { actualizarTactiles(); }
+            };
+            im.registerInputDeviceListener(oyenteMandos, new Handler(Looper.getMainLooper()));
+        }
+        actualizarTactiles();
+        Estilo.pantallaCompleta(this);
+    }
+
+    @Override protected String[] getLibraries() {
+        return new String[] { "c++_shared", "SDL3", "rexruntime", "main" };
+    }
+
+    @Override protected String[] getArguments() { return new String[0]; }
+
+    private void crearBotonMenu() {
+        int lado = Estilo.dp(this, 42);
+        botonMenu = new TextView(this);
+        botonMenu.setText("☰");
+        botonMenu.setGravity(Gravity.CENTER);
+        botonMenu.setTextColor(Estilo.TEXTO);
+        botonMenu.setTextSize(19);
+        GradientDrawable redondo = new GradientDrawable();
+        redondo.setShape(GradientDrawable.OVAL);
+        redondo.setColor(Color.argb(150, 12, 10, 26));
+        redondo.setStroke(Estilo.dp(this, 1.5f), Estilo.MAGENTA);
+        botonMenu.setBackground(redondo);
+        botonMenu.setAlpha(0.7f);
+        botonMenu.setOnClickListener(v -> abrirMenu());
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(lado, lado);
+        lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        lp.addRule(RelativeLayout.CENTER_HORIZONTAL);
+        lp.topMargin = Estilo.dp(this, 46);
+        mLayout.addView(botonMenu, lp);
+    }
+
+    /** Controles táctiles según el ajuste: sin mando / siempre / nunca. */
+    private void actualizarTactiles() {
+        int modo = Ajustes.controlesTactiles(this);
+        boolean ver = modo == 1 || (modo == 0 && !Estilo.hayMando());
+        tactiles.mostrar(ver);
+        botonMenu.setVisibility(ver ? View.VISIBLE : View.GONE);
+        if (ver) { tactiles.bringToFront(); botonMenu.bringToFront(); }
+    }
+
+    // ------------------------------------------------------------------ menú rápido
+    private void abrirMenu() {
+        if (isFinishing() || (menu != null && menu.isShowing())) return;
+        if (android.os.SystemClock.uptimeMillis() - menuCerradoEn < 400) return;
+        tactiles.soltarTodo();
+
+        LinearLayout caja = new LinearLayout(this);
+        caja.setOrientation(LinearLayout.VERTICAL);
+        caja.setBackground(Estilo.panel(this));
+        int p = Estilo.dp(this, 16);
+        caja.setPadding(p, p, p, p);
+        TextView titulo = Estilo.texto(this, "Menú rápido", 20, Estilo.TEXTO, true);
+        titulo.setShadowLayer(8, 0, 0, Estilo.MAGENTA);
+        titulo.setGravity(Gravity.CENTER);
+        caja.addView(titulo);
+        int modo = Ajustes.controlesTactiles(this);
+        String[] modos = { "Sin mando", "Siempre", "Nunca" };
+        Button seguir = opcion(caja, "▶  Seguir jugando", true, () -> cerrarMenu(false));
+        opcion(caja, "⏸  Pausa del juego (START)", false, () -> {
+            cerrarMenu(false);
+            try { Nativo.pulsar(Nativo.START, 120); } catch (UnsatisfiedLinkError ignored) { }
+        });
+        opcion(caja, "Controles táctiles: " + modos[modo], false, () -> {
+            Ajustes.prefs(this).edit().putInt("tactiles", (modo + 1) % 3).apply();
+            actualizarTactiles();
+            cerrarMenu(false);
+            abrirMenu();
+        });
+        int dir = Ajustes.direccion(this);
+        opcion(caja, "Dirección: " + (dir == 0 ? "botones" : "inclinar el móvil"), false, () -> {
+            Ajustes.prefs(this).edit().putInt("direccion", 1 - dir).apply();
+            tactiles.pausar();
+            tactiles.leerAjustes();
+            tactiles.reanudar();
+            cerrarMenu(false);
+            abrirMenu();
+        });
+        opcion(caja, "⌂  Volver al lanzador", false, this::volverAlLanzador);
+        opcion(caja, "✕  Salir del juego", false, () -> {
+            Errores.terminar(this);
+            finishAndRemoveTask();
+            android.os.Process.killProcess(android.os.Process.myPid());
+        });
+        menu = new AlertDialog.Builder(this).setView(caja).create();
+        menu.setOnDismissListener(d -> {
+            menu = null;
+            menuCerradoEn = android.os.SystemClock.uptimeMillis();
+            Estilo.pantallaCompleta(this);
+        });
+        if (menu.getWindow() != null) menu.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        menu.show();
+        seguir.requestFocus();
+    }
+
+    private Button opcion(LinearLayout caja, String texto, boolean principal, Runnable accion) {
+        Button b = Estilo.boton(this, texto, principal);
+        b.setOnClickListener(v -> accion.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Estilo.dp(this, 8);
+        caja.addView(b, lp);
+        return b;
+    }
+
+    private void cerrarMenu(boolean ignorado) {
+        if (menu != null) menu.dismiss();
+    }
+
+    private void volverAlLanzador() {
+        Errores.terminar(this);
+        startActivity(new Intent(this, LanzadorActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    @Override public void onBackPressed() { abrirMenu(); }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        // Atrás desde cualquier sitio (botón Select/Back de una consola, gesto): menú rápido.
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) abrirMenu();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (tactiles != null) { tactiles.leerAjustes(); tactiles.reanudar(); actualizarTactiles(); }
+        Estilo.pantallaCompleta(this);
+    }
+
+    @Override protected void onPause() {
+        if (tactiles != null) tactiles.pausar();
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (menu != null) { menu.dismiss(); menu = null; }
+        if (oyenteMandos != null) {
+            InputManager im = (InputManager) getSystemService(INPUT_SERVICE);
+            if (im != null) im.unregisterInputDeviceListener(oyenteMandos);
+        }
+        Nativo.vibracion = null;
+        if (isFinishing()) Errores.terminar(this);
+        super.onDestroy();
+    }
+
+    @Override public void onWindowFocusChanged(boolean tiene) {
+        super.onWindowFocusChanged(tiene);
+        if (tiene) Estilo.pantallaCompleta(this);
+        else if (tactiles != null) tactiles.soltarTodo();
+    }
+}

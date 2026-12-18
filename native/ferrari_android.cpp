@@ -1,0 +1,169 @@
+// Ferrari-Chic: puente entre la app Android (Java) y el recomp de OutRun.
+//
+// - Mando táctil: un InputDriver de ReXGlue para el jugador 1 cuyo estado
+//   rellena la app (botones XInput, dirección analógica y gatillos). El
+//   InputSystem lo mezcla con el mando físico y el teclado.
+// - Vibración del juego hacia la app (Nativo.vibrar).
+//
+// Licencia: GPL-3.0-or-later (como el resto del código Java del port).
+
+#include <jni.h>
+#include <android/log.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <memory>
+
+#include <rex/input/input.h>
+#include <rex/input/input_driver.h>
+
+namespace {
+
+using rex::input::X_INPUT_CAPABILITIES;
+using rex::input::X_INPUT_KEYSTROKE;
+using rex::input::X_INPUT_STATE;
+using rex::input::X_INPUT_VIBRATION;
+
+std::atomic<uint32_t> g_buttons{0};
+std::atomic<int32_t> g_steer{0};      // -32767..32767
+std::atomic<uint32_t> g_gas{0};       // 0..255
+std::atomic<uint32_t> g_brake{0};     // 0..255
+std::atomic<uint32_t> g_pulse{0};     // botones que se sueltan solos
+std::atomic<int64_t> g_pulse_until{0};
+std::atomic<uint32_t> g_packet{0};
+
+JavaVM* g_vm = nullptr;
+jclass g_nativo = nullptr;
+jmethodID g_vibrar = nullptr;
+
+int64_t NowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+void Vibrar(int left, int right) {
+  if (!g_vm || !g_nativo || !g_vibrar) return;
+  JNIEnv* env = nullptr;
+  bool attached = false;
+  if (g_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+    if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+    attached = true;
+  }
+  env->CallStaticVoidMethod(g_nativo, g_vibrar, left, right);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  if (attached) g_vm->DetachCurrentThread();
+}
+
+class TouchInput final : public rex::input::InputDriver {
+ public:
+  TouchInput() : InputDriver(nullptr, 0) {}
+  X_STATUS Setup() override { return X_STATUS_SUCCESS; }
+
+  X_RESULT GetCapabilities(uint32_t user, uint32_t, X_INPUT_CAPABILITIES* caps) override {
+    if (user != 0) return X_ERROR_DEVICE_NOT_CONNECTED;
+    if (caps) {
+      std::memset(caps, 0, sizeof(*caps));
+      caps->type = 0x01;
+      caps->sub_type = 0x01;
+      caps->gamepad.buttons = 0xFFFF;
+      caps->gamepad.left_trigger = 0xFF;
+      caps->gamepad.right_trigger = 0xFF;
+      caps->gamepad.thumb_lx = static_cast<int16_t>(0x7FFF);
+      caps->gamepad.thumb_ly = static_cast<int16_t>(0x7FFF);
+      caps->vibration.left_motor_speed = 0xFFFF;
+      caps->vibration.right_motor_speed = 0xFFFF;
+    }
+    return X_ERROR_SUCCESS;
+  }
+
+  X_RESULT GetState(uint32_t user, X_INPUT_STATE* state) override {
+    if (user != 0) return X_ERROR_DEVICE_NOT_CONNECTED;
+    if (!state) return X_ERROR_BAD_ARGUMENTS;
+    uint32_t buttons = g_buttons.load(std::memory_order_relaxed);
+    if (g_pulse.load(std::memory_order_relaxed)) {
+      if (NowMs() < g_pulse_until.load(std::memory_order_relaxed)) {
+        buttons |= g_pulse.load(std::memory_order_relaxed);
+      } else {
+        g_pulse.store(0, std::memory_order_relaxed);
+      }
+    }
+    std::memset(state, 0, sizeof(*state));
+    state->packet_number = g_packet.load(std::memory_order_relaxed);
+    state->gamepad.buttons = static_cast<uint16_t>(buttons);
+    state->gamepad.left_trigger = static_cast<uint8_t>(g_brake.load(std::memory_order_relaxed));
+    state->gamepad.right_trigger = static_cast<uint8_t>(g_gas.load(std::memory_order_relaxed));
+    state->gamepad.thumb_lx = static_cast<int16_t>(g_steer.load(std::memory_order_relaxed));
+    return X_ERROR_SUCCESS;
+  }
+
+  X_RESULT SetState(uint32_t user, X_INPUT_VIBRATION* vibration) override {
+    if (user != 0) return X_ERROR_DEVICE_NOT_CONNECTED;
+    if (vibration) {
+      const int left = static_cast<uint16_t>(vibration->left_motor_speed);
+      const int right = static_cast<uint16_t>(vibration->right_motor_speed);
+      if (left != last_left_ || right != last_right_) {
+        last_left_ = left;
+        last_right_ = right;
+        Vibrar(left, right);
+      }
+    }
+    return X_ERROR_SUCCESS;
+  }
+
+  X_RESULT GetKeystroke(uint32_t, uint32_t, X_INPUT_KEYSTROKE*) override {
+    return X_ERROR_EMPTY;
+  }
+
+ private:
+  int last_left_ = -1, last_right_ = -1;
+};
+
+}  // namespace
+
+namespace ferrari {
+std::unique_ptr<rex::input::InputDriver> CreateTouchInput() {
+  return std::make_unique<TouchInput>();
+}
+}  // namespace ferrari
+
+extern "C" {
+
+JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
+  g_vm = vm;
+  JNIEnv* env = nullptr;
+  if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+  jclass local = env->FindClass("es/kbretro/ferrari/Nativo");
+  if (local) {
+    g_nativo = static_cast<jclass>(env->NewGlobalRef(local));
+    g_vibrar = env->GetStaticMethodID(g_nativo, "vibrar", "(II)V");
+    env->DeleteLocalRef(local);
+  }
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  __android_log_print(ANDROID_LOG_INFO, "Ferrari", "libmain cargada");
+  return JNI_VERSION_1_6;
+}
+
+JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_tactil(JNIEnv*, jclass, jint buttons,
+                                                            jfloat steer, jfloat gas,
+                                                            jfloat brake) {
+  g_buttons.store(static_cast<uint32_t>(buttons) & 0xFFFF, std::memory_order_relaxed);
+  g_steer.store(static_cast<int32_t>(std::clamp(steer, -1.0f, 1.0f) * 32767.0f),
+                std::memory_order_relaxed);
+  g_gas.store(static_cast<uint32_t>(std::clamp(gas, 0.0f, 1.0f) * 255.0f),
+              std::memory_order_relaxed);
+  g_brake.store(static_cast<uint32_t>(std::clamp(brake, 0.0f, 1.0f) * 255.0f),
+                std::memory_order_relaxed);
+  g_packet.fetch_add(1, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_pulsar(JNIEnv*, jclass, jint buttons,
+                                                            jint ms) {
+  g_pulse_until.store(NowMs() + std::max(ms, 30), std::memory_order_relaxed);
+  g_pulse.store(static_cast<uint32_t>(buttons) & 0xFFFF, std::memory_order_relaxed);
+  g_packet.fetch_add(1, std::memory_order_relaxed);
+}
+
+}  // extern "C"

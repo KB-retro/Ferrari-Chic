@@ -45,7 +45,7 @@ index 1a2850b..84136d9 100644
      # Linux (src/win32_compat.h): SDL3 for the pad, keys and window, dlopen/dlsym.
      # (atomic: std::atomic of the menu pointer's structs, which are not lock-free)
 diff --git a/src/portable_app.h b/src/portable_app.h
-index 2b089ef..6ae84b5 100644
+index 2b089ef..6d936ea 100644
 --- a/src/portable_app.h
 +++ b/src/portable_app.h
 @@ -19,6 +19,7 @@
@@ -56,7 +56,27 @@ index 2b089ef..6ae84b5 100644
  #include <filesystem>
  #include <string>
  #include "win32_compat.h"
-@@ -146,9 +147,16 @@ class OutrunPortableApp : public rex::ReXApp {
+@@ -26,6 +27,9 @@
+ namespace outrun { bool PlumeVulkanUsable(std::string* detail); }  // native_gpu.cpp
+ #endif
+ REXCVAR_DECLARE(bool,outrun_runtime_shortcuts);
++#if defined(__ANDROID__)
++namespace ferrari { std::unique_ptr<rex::input::InputDriver> CreateTouchInput(); }
++#endif
+ 
+ class OutrunPortableApp : public rex::ReXApp {
+  public:
+@@ -141,14 +145,26 @@ class OutrunPortableApp : public rex::ReXApp {
+       if (pad->Setup() == 0) input->AddDriver(std::move(pad));
+       auto keyboard = std::make_unique<rex::input::OutrunKeyboardInput>();
+       if (keyboard->Setup() == 0) input->AddDriver(std::move(keyboard));
++#if defined(__ANDROID__)
++      // Ferrari-Chic: the on-screen race controls (native/ferrari_android.cpp).
++      auto touch = ferrari::CreateTouchInput();
++      if (touch->Setup() == 0) input->AddDriver(std::move(touch));
++#endif
+       return input;
+     };
    }
    std::string GetWindowTitle() const override { return "OutRun Online Arcade PC"; }
    void OnConfigurePaths(rex::PathConfig& paths) override {
