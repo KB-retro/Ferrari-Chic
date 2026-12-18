@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 542d345..df64e30 100644
+index 542d345..51b6ad7 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -214,8 +214,11 @@ add_subdirectory(src/audio)
+@@ -214,8 +214,16 @@ add_subdirectory(src/audio)
  add_subdirectory(src/graphics)
  add_subdirectory(src/system)
  add_subdirectory(src/kernel)
@@ -12,6 +12,11 @@ index 542d345..df64e30 100644
 +if(NOT ANDROID)
 +    add_subdirectory(src/codegen)
 +    add_subdirectory(src/rexglue)
++elseif(NOT TARGET rex::rexglue)
++    # Projects reference rex::rexglue for their optional codegen target; on Android
++    # it is the build machine's tool (tools/codegen.sh), never built here.
++    add_executable(rex::rexglue IMPORTED GLOBAL)
++    set_target_properties(rex::rexglue PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/out/linux-amd64/rexglue")
 +endif()
  
  # Add tests subdirectory if tests are enabled
