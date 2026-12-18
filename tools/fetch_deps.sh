@@ -32,6 +32,21 @@ if [ ! -f "$OUT/.ferrari-parcheado" ]; then
   touch "$OUT/.ferrari-parcheado"
 fi
 
+# --- Renderizador nativo del port de PC: Plume y XenosRecomp (Get-NativeRendererDeps.ps1) ---
+DEPS="$OUT/out/dependencies"
+mkdir -p "$DEPS"
+fetch "$DEPS/plume" https://github.com/zolaware/plume e0c8871b930dc1a6544bf457f2348c456b9d7e13
+fetch "$DEPS/XenosRecomp" https://github.com/hedge-dev/XenosRecomp 990d03b28a27b50277ee5d8d942e1c5f873869d1
+for lib in plume:plume XenosRecomp:xenosrecomp; do
+  dir="$DEPS/${lib%%:*}"
+  if [ ! -f "$dir/.ferrari-parcheado" ]; then
+    git -C "$dir" submodule update --init --recursive --depth 1 --jobs 4
+    git -C "$dir" apply --whitespace=nowarn "$OUT/patches/${lib##*:}.patch"
+    touch "$dir/.ferrari-parcheado"
+    echo "  ${lib%%:*}: parche del port de PC"
+  fi
+done
+
 # --- SDK ReXGlue --------------------------------------------------------------
 SDK="$TP/rexglue-sdk"
 fetch "$SDK" "$SDK_REPO" "$SDK_COMMIT"

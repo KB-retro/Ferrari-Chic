@@ -25,6 +25,11 @@
 #if !OUTRUN_HAS_NATIVE
 REXCVAR_DEFINE_BOOL(gpu_native, false, "GPU",
                     "Renderer: on this Android build only the classic (emulated Xenos) renderer exists");
+// Defined in native_gpu.cpp on PC; the step counter (keyboard_context.cpp) and the test
+// pad (test_script.h) use them with either renderer.
+std::atomic<uint64_t> g_game_steps{0};
+std::atomic<int> g_test_checkpoints{-1};
+std::atomic<double> g_test_stage_seconds{0.0};
 #endif
 
 namespace {

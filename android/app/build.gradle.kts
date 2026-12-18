@@ -21,6 +21,13 @@ val prepareArt by tasks.registering(Copy::class) {
 val prepareAssets by tasks.registering(Copy::class) {
     from(repository.resolve("third_party/outrun/packaging/outrun.toml"))
     from(repository.resolve("arte")) { include("bso.*") }
+    // Plume: the PC port's pipeline list and HD HUD art (only in builds with libdxcompiler.so).
+    if (repository.resolve("android/app/src/main/jniLibs/arm64-v8a/libdxcompiler.so").isFile) {
+        from(repository.resolve("third_party/outrun/native")) {
+            include("native_pipelines.bin", "hud/*.png")
+            into("nativo")
+        }
+    }
     into(layout.buildDirectory.dir("generated/assets"))
 }
 

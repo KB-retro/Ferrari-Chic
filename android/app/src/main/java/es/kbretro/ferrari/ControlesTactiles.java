@@ -117,6 +117,9 @@ final class ControlesTactiles extends View implements SensorEventListener {
         int accion = e.getActionMasked();
         int indice = e.getActionIndex();
         boolean cambio = false;
+        // Un toque fuera de los botones va al juego (SDL lo convierte en ratón: los menús del
+        // port de PC se pueden tocar directamente).
+        if (accion == MotionEvent.ACTION_DOWN && zonaEn(e.getX(), e.getY()) < 0) return false;
         if (accion == MotionEvent.ACTION_DOWN || accion == MotionEvent.ACTION_POINTER_DOWN) {
             int id = e.getPointerId(indice);
             int z = zonaEn(e.getX(indice), e.getY(indice));

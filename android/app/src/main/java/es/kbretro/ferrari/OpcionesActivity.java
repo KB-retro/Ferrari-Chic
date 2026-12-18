@@ -91,13 +91,27 @@ public final class OpcionesActivity extends Activity {
                 restablecer();
                 break;
             case 1:
+                if (Ajustes.hayPlume(c)) {
+                    fila("Renderizador", new String[] { "Plume (nativo, recomendado)", "Clásico (Xenos emulado)" },
+                            pref("renderizador", 0));
+                    toml("Antialiasing (MSAA)", "gpu_native_msaa", new String[] { "No", "2x", "4x", "8x" },
+                            new String[] { "1", "2", "4", "8" });
+                    toml("Filtro de texturas", "gpu_native_texture_filtering",
+                            new String[] { "Sin anisotrópico", "Anisotrópico 2x", "Anisotrópico 4x", "Anisotrópico 8x", "Anisotrópico 16x" },
+                            new String[] { "0", "1", "2", "3", "4" });
+                    toml("Filtro de imagen", "outrun_present_filter", new String[] { "No", "Nitidez (AMD CAS)", "AMD FSR 1" },
+                            new String[] { "0", "1", "2" });
+                }
                 toml("Escala de resolución", "resolution_scale", new String[] { "1x", "2x", "3x" },
                         new String[] { "1", "2", "3" });
                 toml("Sincronización vertical", "vsync", new String[] { "No", "Sí" }, new String[] { "false", "true" });
                 toml("Contador de FPS", "show_fps", new String[] { "No", "Sí" }, new String[] { "false", "true" });
                 toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
                         new String[] { "0", "1", "2", "3" });
-                nota("Por ahora se usa el renderizador Vulkan clásico del SDK. 2x y 3x piden una GPU de gama alta.");
+                nota(Ajustes.hayPlume(c)
+                        ? "Plume es el renderizador del port de PC: HUD HD, MSAA, FSR y la imagen fiel al original. "
+                          + "La primera carrera traduce los shaders y puede dar tirones; luego quedan guardados."
+                        : "Este APK solo trae el renderizador clásico (Xenos emulado). 2x y 3x piden una GPU de gama alta.");
                 restablecer();
                 break;
             case 2:
@@ -201,6 +215,10 @@ public final class OpcionesActivity extends Activity {
                     Ajustes.poner(this, "vsync", "true");
                     Ajustes.poner(this, "show_fps", "false");
                     Ajustes.poner(this, "outrun_hud", "0");
+                    e.remove("renderizador");
+                    Ajustes.poner(this, "gpu_native_msaa", "4");
+                    Ajustes.poner(this, "gpu_native_texture_filtering", "2");
+                    Ajustes.poner(this, "outrun_present_filter", "0");
                     break;
                 case 2: e.remove("tactiles").remove("direccion").remove("opacidad").remove("vibracion_tactil"); break;
                 case 3: e.remove("sostenido"); break;

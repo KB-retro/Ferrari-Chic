@@ -89,3 +89,38 @@ jobs:
           git add -A
           git -c user.name="ferrari-ci" -c user.email="ci@users.noreply.github.com" commit -qm "Registro ${GITHUB_SHA::8}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" registros
+
+  # DXC para Android (fase Plume). Nada del juego: se guarda en la caché.
+  dxc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build clang-20 lld-20 python3 > /dev/null
+          mkdir -p registro
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: build/dxc-android/lib/libdxcompiler.so
+          key: dxc-android-${{ hashFiles('tools/dxc_android.sh') }}
+      - name: DXC para Android
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          sh tools/dxc_android.sh > "$RUNNER_TEMP/dxc.log" 2>&1 || FALLO=1
+          grep -E "error:|Error |CMake Error|undefined (symbol|reference)|FAILED:" "$RUNNER_TEMP/dxc.log" | head -300 > registro/errores.txt || true
+          tail -120 "$RUNNER_TEMP/dxc.log" > registro/final.txt
+          [ -z "${FALLO:-}" ]
+      - name: Resultado
+        if: always()
+        run: |
+          ls -la build/dxc-android/lib/libdxcompiler.so > registro/0-resultado.txt 2>&1 || echo "sin libdxcompiler.so" > registro/0-resultado.txt
+          cd registro
+          echo "commit ${GITHUB_SHA}  run ${GITHUB_RUN_ID}  $(date -u +%FT%TZ)" >> 0-resultado.txt
+          git init -q; git checkout -q -b registros-dxc; git add -A
+          git -c user.name="ferrari-ci" -c user.email="ci@users.noreply.github.com" commit -qm "DXC ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" registros-dxc

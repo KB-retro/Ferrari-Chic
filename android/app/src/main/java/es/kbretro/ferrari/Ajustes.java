@@ -42,12 +42,50 @@ final class Ajustes {
                 Files.copy(in, f.toPath());
             }
         }
-        // Android: renderizador clásico Vulkan del SDK (Plume aún no), pantalla completa,
-        // teclado del PC sin sentido aquí salvo con teclado físico (se queda activo).
-        poner(c, "gpu_native", "false");
+        // Renderizador: Plume (el nativo del port de PC) si este APK lo trae, o el clásico.
+        boolean plume = hayPlume(c) && prefs(c).getInt("renderizador", 0) == 0;
+        if (plume) copiarNativo(c);
+        poner(c, "gpu_native", plume ? "true" : "false");
         poner(c, "gpu", "\"vulkan\"");
         poner(c, "fullscreen", "true");
         poner(c, "license_mask", "1");
+    }
+
+    /** ¿Este APK trae Plume (libdxcompiler.so y la lista de pipelines)? */
+    static boolean hayPlume(Context c) {
+        try {
+            String[] a = c.getAssets().list("nativo");
+            return a != null && a.length > 0
+                    && new File(c.getApplicationInfo().nativeLibraryDir, "libdxcompiler.so").isFile();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** native_pipelines.bin y hud/ junto a outrun.toml, donde Plume los busca (una vez por versión). */
+    static void copiarNativo(Context c) throws IOException {
+        long version;
+        try {
+            version = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            version = -1;
+        }
+        File marca = new File(carpeta(c), "nativo.version");
+        if (marca.isFile() && new String(Files.readAllBytes(marca.toPath()), StandardCharsets.UTF_8).trim()
+                .equals(String.valueOf(version))) return;
+        copiarAsset(c, "nativo/native_pipelines.bin", new File(carpeta(c), "native_pipelines.bin"));
+        String[] hud = c.getAssets().list("nativo/hud");
+        if (hud != null) for (String h : hud) copiarAsset(c, "nativo/hud/" + h, new File(new File(carpeta(c), "hud"), h));
+        // Una versión nueva puede traer shaders traducidos de otra forma: la caché se rehace sola
+        // (va por versión de traducción), así que no se borra.
+        Files.write(marca.toPath(), String.valueOf(version).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void copiarAsset(Context c, String asset, File destino) throws IOException {
+        destino.getParentFile().mkdirs();
+        try (InputStream in = c.getAssets().open(asset)) {
+            Files.copy(in, destino.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     static String leer(Context c, String clave, String porDefecto) {

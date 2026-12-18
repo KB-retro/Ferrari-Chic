@@ -13,8 +13,13 @@ set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(REXGLUE_ENABLE_TRACY OFF CACHE BOOL "" FORCE)
 set(REXGLUE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(REXGLUE_USE_VULKAN ON CACHE BOOL "" FORCE)
-# El renderizador nativo (Plume) necesita DXC al vuelo: segunda fase.
-set(OUTRUN_NATIVE_RENDERER OFF CACHE BOOL "" FORCE)
+# Filtros de imagen del port de PC (nitidez CAS y FSR 1), como en su compilación de Linux.
+set(REXGLUE_OUTRUN_SPATIAL_FILTERS ON CACHE BOOL "" FORCE)
+# Renderizador nativo del port de PC (Plume, con XenosRecomp y DXC traduciendo los shaders
+# en el móvil): necesita libdxcompiler.so para Android (tools/dxc_android.sh).
+option(FERRARI_PLUME "Renderizador nativo Plume (necesita build/dxc-android/lib/libdxcompiler.so)" OFF)
+set(OUTRUN_DXC_ANDROID_LIB "${CMAKE_CURRENT_SOURCE_DIR}/build/dxc-android/lib/libdxcompiler.so" CACHE FILEPATH "DXC arm64")
+set(OUTRUN_NATIVE_RENDERER ${FERRARI_PLUME} CACHE BOOL "" FORCE)
 
 if(NOT EXISTS "${REXSDK_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "Falta el SDK: sh tools/fetch_deps.sh")

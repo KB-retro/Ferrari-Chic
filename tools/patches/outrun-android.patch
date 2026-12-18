@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 1a2850b..84136d9 100644
+index 1a2850b..cb7079f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -62,6 +62,11 @@ endif()
@@ -44,6 +44,40 @@ index 1a2850b..84136d9 100644
  else()
      # Linux (src/win32_compat.h): SDL3 for the pad, keys and window, dlopen/dlsym.
      # (atomic: std::atomic of the menu pointer's structs, which are not lock-free)
+@@ -322,7 +336,7 @@ if(WIN32 AND OUTRUN_NATIVE_RENDERER)
+     # Settings > HUD = HD: the redrawn HUD art (tools/hud-art/make_hud_art.py), beside the exe in hud.
+     add_custom_command(TARGET outrun POST_BUILD
+         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/native/hud" "$<TARGET_FILE_DIR:outrun>/hud")
+-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OUTRUN_NATIVE_RENDERER)
++elseif((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID) AND OUTRUN_NATIVE_RENDERER)
+     # The same renderer on Linux: Plume's Vulkan backend only (SDL windows:
+     # PLUME_SDL_VULKAN_ENABLED, the SDK's volk), XenosRecomp, and DXC's
+     # libdxcompiler.so (HLSL -> SPIR-V; no dxil needed), staged beside the
+@@ -332,7 +346,14 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OUTRUN_NATIVE_RENDERER)
+     set(OUTRUN_XENOSRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/out/dependencies/XenosRecomp" CACHE PATH "XenosRecomp checkout")
+     set(_or_xr "${OUTRUN_XENOSRECOMP_DIR}/XenosRecomp")
+     set(_or_dxc "${OUTRUN_XENOSRECOMP_DIR}/thirdparty/dxc-bin")
+-    if(NOT EXISTS "${OUTRUN_PLUME_DIR}/plume_vulkan.cpp" OR NOT EXISTS "${_or_dxc}/lib/x64/libdxcompiler.so")
++    # Ferrari-Chic: on Android DXC is our own arm64 build (tools/dxc_android.sh) and the
++    # app ships it beside the game; only DXC's headers come from XenosRecomp's dxc-bin.
++    if(ANDROID)
++        set(_or_dxc_lib "${OUTRUN_DXC_ANDROID_LIB}")
++    else()
++        set(_or_dxc_lib "${_or_dxc}/lib/x64/libdxcompiler.so")
++    endif()
++    if(NOT EXISTS "${OUTRUN_PLUME_DIR}/plume_vulkan.cpp" OR NOT EXISTS "${_or_dxc_lib}")
+         message(FATAL_ERROR "Native renderer libraries missing (Plume, XenosRecomp with dxc-bin), "
+                             "or configure with -DOUTRUN_NATIVE_RENDERER=OFF")
+     endif()
+@@ -383,7 +404,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OUTRUN_NATIVE_RENDERER)
+     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_or_xr}/shader_common.h")
+     add_custom_command(TARGET outrun POST_BUILD
+         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+-            "${_or_dxc}/lib/x64/libdxcompiler.so"
++            "${_or_dxc_lib}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/native/native_pipelines.bin" "$<TARGET_FILE_DIR:outrun>")
+     add_custom_command(TARGET outrun POST_BUILD
+         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/native/hud" "$<TARGET_FILE_DIR:outrun>/hud")
 diff --git a/src/audio_barrier.cpp b/src/audio_barrier.cpp
 index 578d367..31adefa 100644
 --- a/src/audio_barrier.cpp
@@ -60,6 +94,40 @@ index 578d367..31adefa 100644
  #include <time.h>
  
  #include <cerrno>
+diff --git a/src/controller_presence.h b/src/controller_presence.h
+index fe2f16f..9def9db 100644
+--- a/src/controller_presence.h
++++ b/src/controller_presence.h
+@@ -10,7 +10,14 @@ class OutrunControllerInput:public InputDriver {
+  public:
+   OutrunControllerInput():InputDriver(nullptr,0),pad_(nullptr,0){pad_.set_is_active_callback([this]{return is_active();});}
+   X_STATUS Setup() override{return pad_.Setup();}
+-  X_RESULT GetState(uint32_t user,X_INPUT_STATE* state)override{auto result=pad_.GetState(user,state);if(user<4){const auto bit=1u<<user;if(result==X_ERROR_SUCCESS){if(!(connected_.fetch_or(bit)&bit))REXLOG_INFO("Controller {} connected",user+1);if(state)outrun::steam_keys::padPresses.Polled(user,uint16_t(state->gamepad.buttons),state->gamepad.left_trigger,state->gamepad.right_trigger,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());if(state && outrun::pointer::inputHeld)state->gamepad={};if(state)outrun::diagnostics::Input("controller",user,*state);}else if(connected_.fetch_and(~bit)&bit)REXLOG_INFO("Controller {} disconnected",user+1);outrun::pointer::controllerConnected=connected_.load()!=0;}return result;}
++  X_RESULT GetState(uint32_t user,X_INPUT_STATE* state)override{auto result=pad_.GetState(user,state);if(user<4){const auto bit=1u<<user;if(result==X_ERROR_SUCCESS){if(!(connected_.fetch_or(bit)&bit))REXLOG_INFO("Controller {} connected",user+1);if(state)outrun::steam_keys::padPresses.Polled(user,uint16_t(state->gamepad.buttons),state->gamepad.left_trigger,state->gamepad.right_trigger,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());if(state && outrun::pointer::inputHeld)state->gamepad={};if(state)outrun::diagnostics::Input("controller",user,*state);}else if(connected_.fetch_and(~bit)&bit)REXLOG_INFO("Controller {} disconnected",user+1);
++#if defined(__ANDROID__)
++  // Ferrari-Chic: Xbox button prompts always (the on-screen controls are an Xbox pad too).
++  outrun::pointer::controllerConnected=true;
++#else
++  outrun::pointer::controllerConnected=connected_.load()!=0;
++#endif
++}return result;}
+   X_RESULT GetCapabilities(uint32_t u,uint32_t f,X_INPUT_CAPABILITIES* c)override{return pad_.GetCapabilities(u,f,c);}
+   X_RESULT SetState(uint32_t u,X_INPUT_VIBRATION* v)override{return pad_.SetState(u,v);}
+   X_RESULT GetKeystroke(uint32_t u,uint32_t f,X_INPUT_KEYSTROKE* k)override{return pad_.GetKeystroke(u,f,k);}
+diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
+index 5b856b6..065d3b8 100644
+--- a/src/native_gpu.cpp
++++ b/src/native_gpu.cpp
+@@ -3638,7 +3638,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
+ // Linux: the key's name in a bold face from the system fonts, with stb_truetype
+ // (as GDI's DrawText does on Windows: em height, centred, grey anti-aliasing).
+ std::vector<uint8_t> load_key_font() {
+-  for (const char* path : {"/usr/share/fonts/noto/NotoSans-Black.ttf", "/usr/share/fonts/noto/NotoSans-Bold.ttf",
++  for (const char* path : {"/system/fonts/Roboto-Black.ttf", "/system/fonts/Roboto-Bold.ttf",
++                           "/usr/share/fonts/noto/NotoSans-Black.ttf", "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+                            "/usr/share/fonts/TTF/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+                            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                            "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
 diff --git a/src/portable_app.h b/src/portable_app.h
 index 2b089ef..6d936ea 100644
 --- a/src/portable_app.h
@@ -125,3 +193,30 @@ index 54c795f..40c4fcb 100644
  #else
    // Linux: a bold italic sans from the usual font packages (SteamOS has Noto
    // and DejaVu; Liberation Sans is Arial's metrics).
+diff --git a/src/win32_compat.h b/src/win32_compat.h
+index 093aa42..d194edc 100644
+--- a/src/win32_compat.h
++++ b/src/win32_compat.h
+@@ -31,6 +31,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <cwchar>
++#include <cstdlib>
+ #include <filesystem>
+ #include <mutex>
+ #include <string>
+@@ -249,7 +250,14 @@ inline void* GetProcAddress(HMODULE module, const char* name) { return dlsym(mod
+ // The running executable's path (the module handle is ignored: always the exe).
+ inline DWORD GetModuleFileNameW(void*, wchar_t* out, DWORD size) {
+   std::error_code ec;
++#if defined(__ANDROID__)
++  // Ferrari-Chic: the port's "exe folder" (cache\, hud\, native_pipelines.bin, outrun.toml)
++  // is the app's own folder; /proc/self/exe would be Android's app_process.
++  const char* data = std::getenv("FERRARI_DATA");
++  const std::wstring p = (std::filesystem::path(data && *data ? data : ".") / "outrun").wstring();
++#else
+   const std::wstring p = std::filesystem::read_symlink("/proc/self/exe", ec).wstring();
++#endif
+   if (!size) return 0;
+   const DWORD n = static_cast<DWORD>(std::min<size_t>(p.size(), size - 1));
+   std::wmemcpy(out, p.data(), n);
