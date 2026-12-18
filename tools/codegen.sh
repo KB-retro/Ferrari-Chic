@@ -15,6 +15,7 @@ mkdir -p "$ROOT/build"
 CC=${CC:-clang} CXX=${CXX:-clang++}
 cmake -S "$SDK" -B "$HOST" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
+  -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2 \
   -DREXGLUE_ENABLE_TRACY=OFF -DREXGLUE_BUILD_TESTS=OFF > "$ROOT/build/host-configure.log" 2>&1 \
   || { tail -40 "$ROOT/build/host-configure.log"; exit 1; }
 cmake --build "$HOST" --target rexglue
