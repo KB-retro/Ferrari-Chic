@@ -1,0 +1,75 @@
+name: Comprobar compilación
+
+# Compila la parte nativa (sin APK) al subir a la rama «desarrollo» y deja el
+# registro de errores en la rama «registros». No publica nada del juego:
+# ni APK, ni código generado, ni caché.
+on:
+  push:
+    branches: [desarrollo]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: comprobar
+  cancel-in-progress: true
+
+jobs:
+  nativo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Herramientas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build clang lld pkg-config \
+            libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libasound2-dev libpulse-dev libdecor-0-dev libxtst-dev libxinerama-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev > /dev/null
+          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+          mkdir -p registro
+
+      - name: Dependencias (recomp y SDK con parches)
+        run: sh tools/fetch_deps.sh 2>&1 | tee registro/1-dependencias.txt
+
+      - name: Paquete del juego (Drive)
+        env:
+          FERRARI_JUEGO_URL: ${{ secrets.FERRARI_JUEGO_URL }}
+        run: |
+          [ -n "$FERRARI_JUEGO_URL" ] || { echo "::error::Falta el secreto FERRARI_JUEGO_URL"; exit 1; }
+          sh tools/descargar.sh "$FERRARI_JUEGO_URL" "$RUNNER_TEMP/paquete" 2>&1 | tee registro/2-paquete.txt
+          python3 tools/preparar_juego.py "$RUNNER_TEMP/paquete" 2>&1 | tee -a registro/2-paquete.txt
+          rm -f "$RUNNER_TEMP/paquete"
+
+      - name: Recompilación (codegen)
+        run: |
+          set -o pipefail
+          sh tools/codegen.sh 2>&1 | tail -200 > registro/3-codegen.txt || { cat build/host-configure.log >> registro/3-codegen.txt 2>/dev/null; tail -60 registro/3-codegen.txt; exit 1; }
+          tail -5 registro/3-codegen.txt
+
+      - name: Compilación Android (NDK)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          set -o pipefail
+          sh tools/compilar_nativo.sh -k > "$RUNNER_TEMP/nativo.log" 2>&1 || FALLO=1
+          grep -E "error:|Error |CMake Error|undefined (symbol|reference)|FAILED:" "$RUNNER_TEMP/nativo.log" \
+            | grep -v "^ninja: build stopped" | head -400 > registro/4-errores.txt || true
+          tail -150 "$RUNNER_TEMP/nativo.log" > registro/4-final.txt
+          sed -n '1,/-- Build files have been written/p' "$RUNNER_TEMP/nativo.log" | tail -120 > registro/4-configuracion.txt
+          head -30 registro/4-errores.txt
+          [ -z "${FALLO:-}" ]
+
+      - name: Guardar el registro en la rama «registros»
+        if: always()
+        run: |
+          cd registro
+          echo "commit ${GITHUB_SHA}  run ${GITHUB_RUN_ID}  $(date -u +%FT%TZ)" > 0-resumen.txt
+          git init -q
+          git checkout -q -b registros
+          git add -A
+          git -c user.name="ferrari-ci" -c user.email="ci@users.noreply.github.com" commit -qm "Registro ${GITHUB_SHA::8}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" registros

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Ferrari-Chic: compila la parte nativa para Android arm64 con el NDK y deja
+# las .so en android/app/src/main/jniLibs/arm64-v8a para Gradle.
+# Uso: ANDROID_NDK_HOME=/ruta/al/ndk sh tools/compilar_nativo.sh [-k]
+#   -k  sigue compilando tras un error (para ver todos los errores de golpe)
+set -eu
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+NDK=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
+[ -n "$NDK" ] && [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || { echo "Define ANDROID_NDK_HOME"; exit 1; }
+BUILD="$ROOT/build/android"
+KEEP=""
+[ "${1:-}" = "-k" ] && KEEP="-k 0"
+
+cmake -S "$ROOT" -B "$BUILD" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_shared \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+# shellcheck disable=SC2086
+cmake --build "$BUILD" --target outrun rexgpu-xenos -- $KEEP
+
+LIBS="$ROOT/android/app/src/main/jniLibs/arm64-v8a"
+rm -rf "$LIBS"; mkdir -p "$LIBS"
+for so in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so; do
+  f=$(find "$BUILD" "$ROOT/third_party/rexglue-sdk/out" -name "$so" -type f 2>/dev/null | head -1)
+  [ -n "$f" ] || { echo "No se generó $so"; exit 1; }
+  cp "$f" "$LIBS/"
+done
+cp "$(find "$NDK/toolchains/llvm/prebuilt" -path '*aarch64-linux-android/libc++_shared.so' | head -1)" "$LIBS/"
+"$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip -type f | head -1)" --strip-unneeded "$LIBS"/*.so
+ls -la "$LIBS"

@@ -1,0 +1,13 @@
+# Nada del juego ni nada generado a partir de él
+/third_party/
+/build/
+/android/app/src/main/jniLibs/
+/android/app/build/
+/android/.gradle/
+/.gradle/
+/local.properties
+*.xex
+*.stfs
+*.apk
+*.aab
+*.zip
