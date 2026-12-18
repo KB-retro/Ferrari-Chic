@@ -17,7 +17,10 @@ CC=${CC:-clang-20} CXX=${CXX:-clang++-20}
 
 if [ ! -f "$SRC/CMakeLists.txt" ]; then
   git clone -q --depth 1 --branch "$DXC_TAG" https://github.com/microsoft/DirectXShaderCompiler "$SRC"
-  git -C "$SRC" submodule update --init --depth 1 external/SPIRV-Headers external/SPIRV-Tools external/DirectX-Headers
+  for i in 1 2 3; do
+    git -C "$SRC" submodule update --init --depth 1 external/SPIRV-Headers external/SPIRV-Tools external/DirectX-Headers && break
+    sleep 15
+  done
 fi
 
 COMMON="-C $SRC/cmake/caches/PredefinedParams.cmake -DCMAKE_BUILD_TYPE=Release \

@@ -33,7 +33,9 @@ jobs:
           mkdir -p registro
 
       - name: Dependencias (recomp y SDK con parches)
-        run: sh tools/fetch_deps.sh 2>&1 | tee registro/1-dependencias.txt
+        run: |
+          set -o pipefail
+          sh tools/fetch_deps.sh 2>&1 | tee registro/1-dependencias.txt
 
       - uses: actions/setup-java@v5
         with:

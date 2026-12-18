@@ -13,13 +13,22 @@ OUTRUN_COMMIT=7666910b829b5abd9d1dd8e040e6334ae92727bc   # 0.9.3a, 13-12-2026
 SDK_REPO=https://github.com/rexglue/rexglue-sdk
 SDK_COMMIT=3eb9b511b4140d2769e27be63eae57d41bfa2afa      # v0.9.0 (la base del port de PC)
 
+# GitHub falla a veces (timeouts SSL): cada descarga se reintenta.
+retry() {
+  for intento in 1 2 3 4; do
+    "$@" && return 0
+    echo "  (reintento $intento: $*)"; sleep $((intento * 10))
+  done
+  return 1
+}
+
 fetch() {  # fetch <dir> <repo> <commit>
   if [ ! -d "$1/.git" ]; then
     git init -q "$1"
     git -C "$1" remote add origin "$2"
   fi
   if [ "$(git -C "$1" rev-parse -q --verify HEAD 2>/dev/null || true)" != "$3" ]; then
-    git -C "$1" fetch -q --depth 1 origin "$3"
+    retry git -C "$1" fetch -q --depth 1 origin "$3"
     git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD
   fi
 }
@@ -40,7 +49,7 @@ fetch "$DEPS/XenosRecomp" https://github.com/hedge-dev/XenosRecomp 990d03b28a27b
 for lib in plume:plume XenosRecomp:xenosrecomp; do
   dir="$DEPS/${lib%%:*}"
   if [ ! -f "$dir/.ferrari-parcheado" ]; then
-    git -C "$dir" submodule update --init --recursive --depth 1 --jobs 4
+    retry git -C "$dir" submodule update --init --recursive --depth 1 --jobs 4
     git -C "$dir" apply --whitespace=nowarn "$OUT/patches/${lib##*:}.patch"
     touch "$dir/.ferrari-parcheado"
     echo "  ${lib%%:*}: parche del port de PC"
@@ -51,7 +60,7 @@ done
 SDK="$TP/rexglue-sdk"
 fetch "$SDK" "$SDK_REPO" "$SDK_COMMIT"
 if [ ! -f "$SDK/.ferrari-parcheado" ]; then
-  git -C "$SDK" submodule update --init --depth 1 --jobs 4
+  retry git -C "$SDK" submodule update --init --depth 1 --jobs 4
   P="$OUT/patches"
   # Mismo orden que tools/Apply-SdkPatches.py y docs/LINUX.md del port de PC.
   for p in sdk-snapshot libmspack-real-sources frame-pacing ffmpeg-xmaframes-reset \
