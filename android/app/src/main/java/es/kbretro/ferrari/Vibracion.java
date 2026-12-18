@@ -32,14 +32,22 @@ final class Vibracion {
         }
     }
 
+    @SuppressWarnings("deprecation")
     private Vibrator vibrador() {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
             if (d == null || (d.getSources() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD) continue;
-            VibratorManager m = d.getVibratorManager();
-            if (m != null && m.getVibratorIds().length > 0) return m.getDefaultVibrator();
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                VibratorManager m = d.getVibratorManager();
+                if (m.getVibratorIds().length > 0) return m.getDefaultVibrator();
+            } else if (d.getVibrator().hasVibrator()) {
+                return d.getVibrator();
+            }
         }
-        VibratorManager m = (VibratorManager) contexto.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-        return m != null ? m.getDefaultVibrator() : null;
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            VibratorManager m = (VibratorManager) contexto.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            return m != null ? m.getDefaultVibrator() : null;
+        }
+        return (Vibrator) contexto.getSystemService(Context.VIBRATOR_SERVICE);
     }
 }

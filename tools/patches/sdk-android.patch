@@ -41,6 +41,19 @@ index e90418d..cf50d74 100644
  //=============================================================================
  // Compiler Polyfills
  //=============================================================================
+diff --git a/include/rex/platform/fpscr.h b/include/rex/platform/fpscr.h
+index c2c4fd4..ae8dcff 100644
+--- a/include/rex/platform/fpscr.h
++++ b/include/rex/platform/fpscr.h
+@@ -75,7 +75,7 @@ struct FPSCRPlatform {
+     return csr;
+   }
+ 
+-  static inline void setcsr(u32 csr) noexcept { __asm__ __volatile__("msr fpcr, %0" : : "r"(csr)); }
++  static inline void setcsr(u32 csr) noexcept { __asm__ __volatile__("msr fpcr, %0" : : "r"(static_cast<u64>(csr))); }
+ 
+   static inline void InitHostExceptions(u32& csr) noexcept {
+     csr &= ~ExceptionMask;  // Clear enable bits to disable exceptions
 diff --git a/include/rex/thread/fiber.h b/include/rex/thread/fiber.h
 index 64e70a7..2a32af7 100644
 --- a/include/rex/thread/fiber.h

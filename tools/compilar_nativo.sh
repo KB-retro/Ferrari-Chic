@@ -32,5 +32,7 @@ for so in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so; do
 done
 [ "$PLUME" = ON ] && cp "$DXC" "$LIBS/"
 cp "$(find "$NDK/toolchains/llvm/prebuilt" -path '*aarch64-linux-android/libc++_shared.so' | head -1)" "$LIBS/"
-"$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip -type f | head -1)" --strip-unneeded "$LIBS"/*.so
+STRIP=$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip | head -1)
+[ -n "$STRIP" ] || { echo "No encuentro llvm-strip en el NDK"; exit 1; }
+"$STRIP" --strip-unneeded "$LIBS"/*.so
 ls -la "$LIBS"

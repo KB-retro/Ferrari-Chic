@@ -147,9 +147,16 @@ public final class BackupActivity extends Activity {
         if (!f.isFile()) return;
         zip.putNextEntry(new ZipEntry(nombre));
         try (InputStream in = new FileInputStream(f)) {
-            in.transferTo(zip);
+            copiar(in, zip);
         }
         zip.closeEntry();
+    }
+
+    /** InputStream.transferTo solo existe desde Android 13. */
+    private static void copiar(InputStream in, OutputStream out) throws IOException {
+        byte[] b = new byte[1 << 16];
+        int n;
+        while ((n = in.read(b)) > 0) out.write(b, 0, n);
     }
 
     private void importar(Uri uri) throws IOException {
@@ -166,7 +173,7 @@ public final class BackupActivity extends Activity {
                 if (!destino.getCanonicalPath().startsWith(canon)) throw new IOException("Ruta no válida en la copia");
                 if (e.isDirectory()) { destino.mkdirs(); continue; }
                 destino.getParentFile().mkdirs();
-                try (OutputStream o = new FileOutputStream(destino)) { zip.transferTo(o); }
+                try (OutputStream o = new FileOutputStream(destino)) { copiar(zip, o); }
             }
         }
         if (!valida) throw new IOException("El .zip no es una copia de OutRun");

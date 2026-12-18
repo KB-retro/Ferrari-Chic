@@ -204,8 +204,12 @@ public final class JuegoActivity extends SDLActivity {
             if (im != null) im.unregisterInputDeviceListener(oyenteMandos);
         }
         Nativo.vibracion = null;
-        if (isFinishing()) Errores.terminar(this);
+        boolean fin = isFinishing();
+        if (fin) Errores.terminar(this);
         super.onDestroy();
+        // El runtime y SDL no se pueden arrancar dos veces en el mismo proceso: al terminar
+        // la partida (Salir del juego del propio OutRun incluido) se cierra el proceso :juego.
+        if (fin) android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     @Override public void onWindowFocusChanged(boolean tiene) {

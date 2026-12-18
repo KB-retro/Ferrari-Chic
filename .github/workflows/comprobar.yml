@@ -52,6 +52,10 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           ./gradlew --no-daemon -q compileReleaseJavaWithJavac 2>&1 | tail -80 > registro/1b-java.txt
           echo "Java OK" >> registro/1b-java.txt
+          # Lint: llamadas a API más nuevas que minSdk (Android 11) y otros errores.
+          ./gradlew --no-daemon -q lintRelease > /dev/null 2>&1 || true
+          R=$(ls android/app/build/reports/lint-results-release.txt 2>/dev/null || true)
+          [ -n "$R" ] && grep -E "Error|NewApi|InlinedApi|Warning: Call requires" "$R" | head -80 > registro/1c-lint.txt || true
 
       - name: Paquete del juego (Drive)
         env:

@@ -68,7 +68,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    lint { abortOnError = false }
+    lint { abortOnError = false; textReport = true; textOutput = file("build/reports/lint-results-release.txt") }
 }
 
 tasks.named("preBuild") { dependsOn(prepareSdlJava, prepareArt, prepareAssets) }
