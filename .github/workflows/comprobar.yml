@@ -35,6 +35,22 @@ jobs:
       - name: Dependencias (recomp y SDK con parches)
         run: sh tools/fetch_deps.sh 2>&1 | tee registro/1-dependencias.txt
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Java de la app (sin la parte nativa)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          (yes || true) | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" --install "platforms;android-37.0" > /dev/null 2>&1 || true
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew --no-daemon -q compileReleaseJavaWithJavac 2>&1 | tail -80 > registro/1b-java.txt
+          echo "Java OK" >> registro/1b-java.txt
+
       - name: Paquete del juego (Drive)
         env:
           FERRARI_JUEGO_URL: ${{ secrets.FERRARI_JUEGO_URL }}
