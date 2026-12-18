@@ -2,14 +2,19 @@ name: APK
 
 # Solo a mano: el APK lleva el código recompilado de tu default.xex.
 # Sale en un ZIP cifrado (FERRARI_ZIP_PASSWORD) como artefacto de esta ejecución.
+# También al subir a «desarrollo» un commit con [apk] en el mensaje (así lo lanza Claude
+# cuando la comprobación sale bien, y aprovecha la caché de DXC de esa rama).
 on:
   workflow_dispatch:
+  push:
+    branches: [desarrollo]
 
 permissions:
   contents: read
 
 jobs:
   apk:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]')
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
