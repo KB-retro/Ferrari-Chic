@@ -9,6 +9,7 @@ ROOT=$(pwd)
 SDK="$ROOT/third_party/rexglue-sdk"
 OUT="$ROOT/third_party/outrun"
 HOST="$ROOT/build/host"
+mkdir -p "$ROOT/build"
 [ -f "$OUT/private/assets/default.xex" ] || { echo "Falta default.xex: python3 tools/preparar_juego.py <paquete>"; exit 1; }
 
 CC=${CC:-clang} CXX=${CXX:-clang++}
