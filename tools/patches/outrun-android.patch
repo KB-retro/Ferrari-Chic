@@ -44,6 +44,22 @@ index 1a2850b..84136d9 100644
  else()
      # Linux (src/win32_compat.h): SDL3 for the pad, keys and window, dlopen/dlsym.
      # (atomic: std::atomic of the menu pointer's structs, which are not lock-free)
+diff --git a/src/audio_barrier.cpp b/src/audio_barrier.cpp
+index 578d367..31adefa 100644
+--- a/src/audio_barrier.cpp
++++ b/src/audio_barrier.cpp
+@@ -14,7 +14,11 @@
+ #include <rex/hook.h>
+ 
+ #if !defined(_WIN32)
++#if defined(__aarch64__)
++#define _mm_pause() __asm__ __volatile__("yield")
++#else
+ #include <immintrin.h>
++#endif
+ #include <time.h>
+ 
+ #include <cerrno>
 diff --git a/src/portable_app.h b/src/portable_app.h
 index 2b089ef..6d936ea 100644
 --- a/src/portable_app.h

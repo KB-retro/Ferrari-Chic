@@ -5,7 +5,9 @@
 //   InputSystem lo mezcla con el mando físico y el teclado.
 // - Vibración del juego hacia la app (Nativo.vibrar).
 //
-// Licencia: GPL-3.0-or-later (como el resto del código Java del port).
+// - Sin el renderizador nativo (Plume) compilado, registra gpu_native = false: el
+//   recomp lo consulta para aplicar los arreglos propios del renderizador clásico
+//   (p. ej. los bucles de sonido del volante, audio_loop_suppression.cpp).
 
 #include <jni.h>
 #include <android/log.h>
@@ -16,8 +18,14 @@
 #include <cstring>
 #include <memory>
 
+#include <rex/cvar.h>
 #include <rex/input/input.h>
 #include <rex/input/input_driver.h>
+
+#if !OUTRUN_HAS_NATIVE
+REXCVAR_DEFINE_BOOL(gpu_native, false, "GPU",
+                    "Renderer: on this Android build only the classic (emulated Xenos) renderer exists");
+#endif
 
 namespace {
 

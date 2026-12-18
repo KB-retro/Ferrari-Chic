@@ -345,18 +345,53 @@ index e932056..7fd045b 100644
    readlink("/proc/self/exe", buff, FILENAME_MAX);
    std::string s(buff);
 diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
-index 06a6ecb..11da80f 100644
+index 06a6ecb..c5825eb 100644
 --- a/src/core/threading_posix.cpp
 +++ b/src/core/threading_posix.cpp
-@@ -40,7 +40,7 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
+@@ -40,7 +40,8 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
  #if REX_PLATFORM_ANDROID
  #include <dlfcn.h>
  
 -#include <rex/main_android.h>
 +#include <rex/platform.h>  // GetAndroidApiLevel (Ferrari-Chic)
++#include <rex/math.h>  // countof
  #include <rex/string.h>
  #endif
  
+@@ -220,7 +221,12 @@ class PosixConditionBase {
+     // Use robust mutexes so waits can recover if owner thread terminates.
+     pthread_mutexattr_t attr;
+     if (pthread_mutexattr_init(&attr) == 0) {
++#if REX_PLATFORM_ANDROID
++      // Bionic has no robust mutexes: keep the plain one (owner death is not recovered).
++      if (false) {
++#else
+       if (pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) == 0) {
++#endif
+         auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
+         pthread_mutex_destroy(native_mutex);
+         pthread_mutex_init(native_mutex, &attr);
+@@ -240,7 +246,9 @@ class PosixConditionBase {
+     auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
+     int lock_result = pthread_mutex_lock(native_mutex);
+     if (lock_result == EOWNERDEAD) {
++      #if !REX_PLATFORM_ANDROID
+       pthread_mutex_consistent(native_mutex);
++#endif
+     } else if (lock_result != 0) {
+       return WaitResult::kFailed;
+     }
+@@ -295,7 +303,9 @@ class PosixConditionBase {
+         int result = pthread_mutex_trylock(native_mutex);
+         if (result == 0 || result == EOWNERDEAD) {
+           if (result == EOWNERDEAD) {
+-            pthread_mutex_consistent(native_mutex);
++            #if !REX_PLATFORM_ANDROID
++      pthread_mutex_consistent(native_mutex);
++#endif
+           }
+           locks.emplace_back(handles[i]->mutex_, std::adopt_lock);
+         } else {
 diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
 index a644dd5..3a400fd 100644
 --- a/src/ui/CMakeLists.txt

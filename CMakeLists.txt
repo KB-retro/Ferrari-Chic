@@ -23,6 +23,34 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/outrun/generated/default/
     message(FATAL_ERROR "Falta el código generado: python3 tools/preparar_juego.py <paquete> && sh tools/codegen.sh")
 endif()
 
+# libc++ del NDK frente a libstdc++ del port de PC: comprobar qué falta y completarlo
+# con native/libcxx_compat.h (incluido en todo el C++).
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_FLAGS "-std=c++23")
+check_cxx_source_compiles([=[
+#include <chrono>
+struct A { using duration = std::chrono::nanoseconds; using rep = long long; using period = std::nano;
+  using time_point = std::chrono::time_point<A>; static constexpr bool is_steady = false; };
+template <> struct std::chrono::clock_time_conversion<A, A> {};
+int main() { return 0; }]=] FERRARI_HAS_CLOCK_CAST)
+check_cxx_source_compiles([=[
+#include <stop_token>
+#include <thread>
+int main() { std::jthread t([](std::stop_token s) { (void)s.stop_requested(); }); return 0; }]=] FERRARI_HAS_JTHREAD)
+check_cxx_source_compiles([=[
+#include <charconv>
+int main() { double d; const char s[] = "1.5"; auto r = std::from_chars(s, s + 3, d, std::chars_format::general); return int(r.ec != std::errc()); }]=] FERRARI_HAS_FROM_CHARS_FLOAT)
+unset(CMAKE_REQUIRED_FLAGS)
+foreach(_f CLOCK_CAST JTHREAD FROM_CHARS_FLOAT)
+    if(FERRARI_HAS_${_f})
+        add_compile_definitions(FERRARI_NEED_${_f}=0)
+    else()
+        add_compile_definitions(FERRARI_NEED_${_f}=1)
+        message(STATUS "libc++ sin ${_f}: se usa native/libcxx_compat.h")
+    endif()
+endforeach()
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/native/libcxx_compat.h>")
+
 add_subdirectory(third_party/outrun)
 
 # Puente con la app (mando táctil, vibración): native/ferrari_android.cpp.
