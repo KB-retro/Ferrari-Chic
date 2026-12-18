@@ -32,7 +32,7 @@ jobs:
           (yes || true) | "$SDKM" --licenses > /dev/null 2>&1 || true
           "$SDKM" --install "platforms;android-37.0" > /dev/null 2>&1 \
             || "$SDKM" --install "platforms;android-36" > /dev/null 2>&1 || true
-          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+          echo "NDK: $ANDROID_NDK_ROOT"
 
       - name: Dependencias (recomp y SDK con parches)
         run: sh tools/fetch_deps.sh
@@ -49,9 +49,18 @@ jobs:
       - name: Recompilación (codegen)
         run: sh tools/codegen.sh
 
+      - uses: actions/cache@v4
+        id: dxc
+        with:
+          path: build/dxc-android/lib/libdxcompiler.so
+          key: dxc-android-${{ hashFiles('tools/dxc_android.sh') }}
+
+      - name: DXC para Android (Plume; solo la primera vez, luego sale de la caché)
+        if: steps.dxc.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: sh tools/dxc_android.sh > "$RUNNER_TEMP/dxc.log" 2>&1 || { tail -40 "$RUNNER_TEMP/dxc.log"; rm -rf build/dxc-android; exit 1; }
+
       - name: Compilación Android (NDK)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
           set -o pipefail
           sh tools/compilar_nativo.sh 2>&1 | tee "$RUNNER_TEMP/nativo.log" | grep -E "error:|FAILED|^\[[0-9]+/[0-9]+\] Linking" || true

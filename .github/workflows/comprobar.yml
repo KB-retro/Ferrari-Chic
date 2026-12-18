@@ -29,7 +29,7 @@ jobs:
             libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
             libasound2-dev libpulse-dev libdecor-0-dev libxtst-dev libxinerama-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev > /dev/null
-          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+          echo "NDK: $ANDROID_NDK_ROOT"
           mkdir -p registro
 
       - name: Dependencias (recomp y SDK con parches)
@@ -66,9 +66,13 @@ jobs:
           sh tools/codegen.sh 2>&1 | tail -200 > registro/3-codegen.txt || { cat build/host-configure.log >> registro/3-codegen.txt 2>/dev/null; tail -60 registro/3-codegen.txt; exit 1; }
           tail -5 registro/3-codegen.txt
 
+      - name: DXC para Android (si ya está en la caché, Plume)
+        uses: actions/cache/restore@v4
+        with:
+          path: build/dxc-android/lib/libdxcompiler.so
+          key: dxc-android-${{ hashFiles('tools/dxc_android.sh') }}
+
       - name: Compilación Android (NDK)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
           set -o pipefail
           sh tools/compilar_nativo.sh -k > "$RUNNER_TEMP/nativo.log" 2>&1 || FALLO=1
@@ -78,6 +82,14 @@ jobs:
           sed -n '1,/-- Build files have been written/p' "$RUNNER_TEMP/nativo.log" | tail -120 > registro/4-configuracion.txt
           head -30 registro/4-errores.txt
           [ -z "${FALLO:-}" ]
+
+      - name: APK de prueba (no se publica)
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -q assembleRelease 2>&1 | tail -60 > registro/5-apk.txt || { tail -40 registro/5-apk.txt; exit 1; }
+          ls -la android/app/build/outputs/apk/release/ >> registro/5-apk.txt
+          unzip -l android/app/build/outputs/apk/release/*.apk | grep -E "\.so|assets/" >> registro/5-apk.txt
+          rm -rf android/app/build/outputs
 
       - name: Guardar el registro en la rama «registros»
         if: always()
@@ -108,8 +120,6 @@ jobs:
           key: dxc-android-${{ hashFiles('tools/dxc_android.sh') }}
       - name: DXC para Android
         if: steps.cache.outputs.cache-hit != 'true'
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
           sh tools/dxc_android.sh > "$RUNNER_TEMP/dxc.log" 2>&1 || FALLO=1
           grep -E "error:|Error |CMake Error|undefined (symbol|reference)|FAILED:" "$RUNNER_TEMP/dxc.log" | head -300 > registro/errores.txt || true

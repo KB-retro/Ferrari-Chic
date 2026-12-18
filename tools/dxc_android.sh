@@ -7,7 +7,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-NDK=${ANDROID_NDK_HOME:?Define ANDROID_NDK_HOME}
+# El mismo NDK que la parte nativa (su libc++_shared.so va en el APK).
+NDK=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:?Define ANDROID_NDK_HOME}}
 DXC_TAG=v1.8.2505.1
 SRC="$ROOT/third_party/dxc"
 HOST="$ROOT/build/dxc-host"
