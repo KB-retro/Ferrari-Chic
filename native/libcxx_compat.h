@@ -2,7 +2,8 @@
 // (en PC se compila con libstdc++). Se incluye en todo el código C++ (-include) y cada
 // bloque solo se activa si la comprobación de CMakeLists.txt vio que faltaba.
 #pragma once
-#ifdef __cplusplus
+// Solo para el código C++20 o posterior (las bibliotecas de terceros en C++11/17 no lo necesitan).
+#if defined(__cplusplus) && __cplusplus >= 202002L
 
 #include <chrono>
 #include <cstdlib>
@@ -194,4 +195,4 @@ inline from_chars_result from_chars(const char* first, const char* last, double&
 }  // namespace std
 #endif
 
-#endif  // __cplusplus
+#endif  // C++20
