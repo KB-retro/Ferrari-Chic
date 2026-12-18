@@ -29,6 +29,8 @@ REXCVAR_DEFINE_BOOL(gpu_native, false, "GPU",
 
 namespace {
 
+using rex::X_RESULT;
+using rex::X_STATUS;
 using rex::input::X_INPUT_CAPABILITIES;
 using rex::input::X_INPUT_KEYSTROKE;
 using rex::input::X_INPUT_STATE;

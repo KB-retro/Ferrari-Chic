@@ -98,8 +98,25 @@ index 0000000..ce4bf56
 +
 +}  // namespace ui
 +}  // namespace rex
+diff --git a/include/rex/ui/windowed_app.h b/include/rex/ui/windowed_app.h
+index 50638d6..15cf662 100644
+--- a/include/rex/ui/windowed_app.h
++++ b/include/rex/ui/windowed_app.h
+@@ -24,10 +24,8 @@
+ #include <rex/platform.h>
+ #include <rex/ui/windowed_app_context.h>
+ 
+-#if REX_PLATFORM_ANDROID
+-// Multiple apps in a single library instead of separate executables.
+-#define XE_UI_WINDOWED_APPS_IN_LIBRARY 1
+-#endif
++// Ferrari-Chic: on Android too, one app per library (libmain.so) with an SDL_main
++// entry point (windowed_app_main_sdl.cpp), as on the desktop.
+ 
+ namespace rex {
+ namespace ui {
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
-index faa4847..bd40951 100644
+index faa4847..f669a5a 100644
 --- a/src/core/CMakeLists.txt
 +++ b/src/core/CMakeLists.txt
 @@ -54,6 +54,8 @@ elseif(UNIX)
@@ -111,6 +128,18 @@ index faa4847..bd40951 100644
          mapped_memory_posix.cpp
          math_gcc.cpp
          memory_posix.cpp
+@@ -88,7 +90,10 @@ target_include_directories(rexcore PRIVATE
+     ${PROJECT_SOURCE_DIR}/thirdparty/cli11/include
+ )
+ 
+-if(UNIX)
++if(ANDROID)
++    # Bionic has pthread and rt inside libc.
++    target_link_libraries(rexcore PRIVATE dl)
++elseif(UNIX)
+     target_link_libraries(rexcore PRIVATE pthread rt dl)
+ endif()
+ 
 diff --git a/src/core/android_posix.cpp b/src/core/android_posix.cpp
 new file mode 100644
 index 0000000..f03e2c7

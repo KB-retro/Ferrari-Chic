@@ -55,3 +55,6 @@ add_subdirectory(third_party/outrun)
 
 # Puente con la app (mando táctil, vibración): native/ferrari_android.cpp.
 target_sources(outrun PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/native/ferrari_android.cpp")
+# Cabeceras de imgui (en PC venían con el SDK instalado). Solo las cabeceras: el código de
+# imgui ya está dentro de librexruntime.so y una segunda copia tendría otro contexto.
+target_include_directories(outrun PRIVATE "${REXSDK_DIR}/thirdparty/imgui")
