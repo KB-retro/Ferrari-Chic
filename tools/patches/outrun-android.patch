@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 1a2850b..cb7079f 100644
+index 1a2850b..af65005 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -62,6 +62,11 @@ endif()
@@ -69,7 +69,18 @@ index 1a2850b..cb7079f 100644
          message(FATAL_ERROR "Native renderer libraries missing (Plume, XenosRecomp with dxc-bin), "
                              "or configure with -DOUTRUN_NATIVE_RENDERER=OFF")
      endif()
-@@ -383,7 +404,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OUTRUN_NATIVE_RENDERER)
+@@ -355,7 +376,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OUTRUN_NATIVE_RENDERER)
+     target_include_directories(outrun_native BEFORE PRIVATE "${OUTRUN_PLUME_DIR}/contrib/Vulkan-Headers/include")
+     set_property(SOURCE src/native_vk_output.cpp src/native_gpu.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
+                  "${OUTRUN_SDK_PREFIX}/include/renderdoc")
+-    target_compile_definitions(outrun_plume PUBLIC PLUME_SDL_VULKAN_ENABLED)
++    if(NOT ANDROID)
++        target_compile_definitions(outrun_plume PUBLIC PLUME_SDL_VULKAN_ENABLED)
++    endif()  # Android: Plume's own ANativeWindow path (it draws off screen here anyway)
+     # The SDK links volk (libvolk.a) into the game: Plume's Vulkan backend uses that copy.
+     target_compile_definitions(outrun_plume PRIVATE PLUME_EXTERNAL_VOLK)
+     target_compile_options(outrun_plume PRIVATE -w)
+@@ -383,7 +406,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OUTRUN_NATIVE_RENDERER)
      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_or_xr}/shader_common.h")
      add_custom_command(TARGET outrun POST_BUILD
          COMMAND ${CMAKE_COMMAND} -E copy_if_different
