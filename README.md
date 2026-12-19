@@ -16,11 +16,37 @@ llevado a Android arm64: la `default.xex` de Xbox 360 traducida a C++ con
 > SEGA. El repositorio no incluye datos ni ejecutables del juego: necesitas tu propio paquete
 > XBLA de OutRun Online Arcade (Title ID `58410968`, juego base).
 
-## Estado
+## Funciones
 
-**En desarrollo.** Esta primera fase lleva el SDK y el recomp a Android (Vulkan, SDL3) y
-monta la compilación en GitHub Actions. Lo siguiente es el lanzador y los controles táctiles,
-con el mismo planteamiento que el port de *Need for Speed: Underground* (`nfsux-android`).
+### Lanzador
+
+- Ilustración a pantalla completa (16:9 en pantallas panorámicas, 4:3 en el resto) con la BSO
+  del lanzador y cinco botones: **Jugar**, **Opciones**, **Calidad gráfica**, **Backup de
+  partidas** y **Salir**. Todo se maneja con el mando (cruceta, Ⓐ, Ⓑ, START = jugar).
+- La primera vez, **Jugar** pide tu paquete XBLA (el archivo de ~370 MB de
+  `58410968/000D0000`, o un `.zip` que lo contenga) y lo importa a la carpeta de la app.
+- **Opciones** por secciones (Juego, Imagen, Controles, Rendimiento, Créditos), guardadas al
+  momento en el mismo `outrun.toml` que el port de PC; L1/R1 cambian de sección.
+- **Backup**: copia de tus partidas y ajustes en un `.zip` y restauración.
+- Si el juego se cerró de golpe, lo avisa al volver y deja compartir el registro.
+
+### En partida
+
+- **Plume**, el renderizador nativo del port de PC: HUD HD, MSAA, filtrado anisotrópico,
+  nitidez AMD CAS o FSR 1 y la imagen fiel al original. Los shaders se traducen en el móvil
+  la primera vez (la primera carrera puede dar tirones) y se guardan. El renderizador clásico
+  (Xenos emulado) sigue disponible en **Calidad gráfica**.
+- **Controles táctiles de carrera**: ◀ ▶ (o inclinar el móvil), GAS, FRENO, Ⓐ, Ⓑ, START,
+  LB y RB, con la opacidad que elijas. Se esconden solos con un mando conectado. Tocar fuera
+  de los botones toca los menús del juego, como el ratón en el PC.
+- **Menú rápido ☰** (o Atrás): seguir, pausa, controles táctiles, dirección, volver al
+  lanzador o salir.
+- Vibración del juego al mando (si tiene motor) o al móvil.
+- Todo lo del port de PC: arreglos de audio, ritmo de fotogramas, multijugador LAN (Wi-Fi),
+  avisos de botones de Xbox.
+
+Requisitos: Android 11 o superior, arm64, Vulkan con *buffer device address* para Plume (la
+mayoría de Snapdragon 8xx y Dimensity/Exynos recientes).
 
 ## Cómo se compila (GitHub Actions)
 
@@ -33,11 +59,16 @@ con el mismo planteamiento que el port de *Need for Speed: Underground* (`nfsux-
    |---|---|
    | `FERRARI_JUEGO_URL` | el enlace de Drive del paquete |
    | `FERRARI_ZIP_PASSWORD` | la contraseña del ZIP cifrado en el que sale el APK |
+   | `FERRARI_SIGN_PASSWORD` | la contraseña de la clave de firma (`android/signing/ferrari.jks.enc`) |
 
-3. **Actions → APK → Run workflow** (cuando esté listo el APK).
+3. **Actions → APK → Run workflow**. Al terminar, en **Artifacts** está
+   `OutRun-Android-<n>-cifrado`: ábrelo con tu `FERRARI_ZIP_PASSWORD` e instala el APK.
+   Se guarda 14 días. Todas las compilaciones se firman con la misma clave, así que cada APK
+   se instala encima del anterior y conserva tus partidas.
 
-El paquete solo se usa al compilar: de él sale la `default.xex`, que se recompila a C++. Ni el
-paquete ni el código generado se guardan en el repositorio, en la caché ni en los artefactos.
+El paquete solo se usa al compilar: de él sale la `default.xex`, que se recompila a C++. El APK
+no lleva los datos del juego; en el móvil se importan desde tu paquete. Ni el paquete ni el
+código generado se guardan en el repositorio ni en la caché de Actions.
 
 ## Cómo está hecho
 
@@ -48,7 +79,11 @@ paquete ni el código generado se guardan en el repositorio, en la caché ni en 
 | `tools/patches/outrun-android.patch` | El recomp como `libmain.so`, carpetas de la app y fuente Roboto |
 | `tools/descargar.sh`, `tools/preparar_juego.py` | Descargan el paquete de Drive y sacan la `default.xex` (con el extractor STFS del port de PC) |
 | `tools/codegen.sh` | Compila `rexglue` para el PC que compila y traduce la xex a C++ |
-| `tools/compilar_nativo.sh` | Compila con el NDK `libmain.so`, `librexruntime.so`, `librexgpu-xenos.so` y `libSDL3.so` |
+| `tools/compilar_nativo.sh` | Compila con el NDK `libmain.so`, `librexruntime.so`, `librexgpu-xenos.so`, `libSDL3.so` (y Plume si hay DXC) |
+| `tools/dxc_android.sh` | Compila DXC de Microsoft para Android (`libdxcompiler.so`), que Plume usa para los shaders |
+| `native/ferrari_android.cpp` | Mando táctil como un mando de Xbox más y vibración hacia la app |
+| `native/libcxx_compat.h` | Lo de C++20 que la libc++ del NDK aún no trae (`clock_cast`, `jthread`, `from_chars`) |
+| `android/app` | Lanzador, opciones, backup, importación del paquete STFS y la partida (SDL3) |
 | `arte/` | Fondos (16:9 y 4:3) e iconos del lanzador, de @Cerebrosolido |
 
 ## Créditos
@@ -57,5 +92,7 @@ paquete ni el código generado se guardan en el repositorio, en la caché ni en 
   de CaiusCodes (The Unlicense).
 - [ReXGlue](https://github.com/rexglue/rexglue-sdk) de Tom Clay y colaboradores (BSD-3-Clause),
   basado en [Xenia](https://github.com/xenia-project/xenia).
+- [Plume](https://github.com/zolaware/plume) y [XenosRecomp](https://github.com/hedge-dev/XenosRecomp) (MIT).
+- [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) de Microsoft (NCSA/MIT).
 - [SDL3](https://libsdl.org) (zlib).
 - Port para Android: [KB-retro](https://github.com/KB-retro).
