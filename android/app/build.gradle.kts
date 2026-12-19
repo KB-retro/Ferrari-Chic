@@ -28,6 +28,12 @@ val prepareAssets by tasks.registering(Copy::class) {
             into("nativo")
         }
     }
+    // The game's own files (tools/preparar_juego.py): the APK always carries the game and
+    // copies it to its folder on first start. Never versioned (build/ is ignored).
+    if (repository.resolve("build/juego-lista.txt").isFile) {
+        from(repository.resolve("build/juego")) { into("juego") }
+        from(repository.resolve("build/juego-lista.txt")) { into("juego") }
+    }
     into(layout.buildDirectory.dir("generated/assets"))
 }
 

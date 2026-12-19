@@ -13,8 +13,10 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
 ## Planteamiento (pedido por el usuario)
 - Igual que su port de NFSU (`KB-retro/nfsux-android`): lanzador por secciones, menú rápido ☰,
   controles táctiles de carrera personalizables, ADPF, aviso de cierre por error.
-- El APK no lleva el juego: en el móvil se elige el paquete XBLA una vez y la app lo importa
-  a su carpeta (`FERRARI_DATA` = getExternalFilesDir).
+- El APK lleva SIEMPRE el juego (lo pidió el usuario): `preparar_juego.py` deja los datos en
+  `build/juego` + `build/juego-lista.txt`, Gradle los mete en `assets/juego` y la app los copia a
+  `FERRARI_DATA/assets` la primera vez. «Elegir paquete» queda solo de reserva (APK sin datos).
+  Nunca listar nombres de archivos del juego en la rama pública `registros`.
 - Lanzador con BSO y botones del usuario: `arte/iconos/icono_{jugar,opciones,graficos,backup,salir}.png`
   (recortados de `hoja_original.jpg`), fondos `arte/fondo_{panoramico,cuadrado}.jpg`.
 

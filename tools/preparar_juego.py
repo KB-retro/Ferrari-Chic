@@ -4,7 +4,8 @@
 Acepta el paquete STFS tal cual (LIVE/PIRS/CON, Title ID 58410968) o un .zip que
 lo contenga en cualquier carpeta. Lo extrae con tools/extract_stfs.py del port
 de PC (mismas comprobaciones: juego base, no DLC) y deja la xex donde la busca
-el manifiesto del recomp: third_party/outrun/private/assets/default.xex.
+el manifiesto del recomp: third_party/outrun/private/assets/default.xex, y deja
+los datos del juego en build/juego (con build/juego-lista.txt) para meterlos en el APK.
 
 Uso: python3 tools/preparar_juego.py <paquete o .zip>
 Nada de esto se versiona (ver .gitignore).
@@ -71,6 +72,19 @@ def main():
         xex = os.path.join(out, "default.xex")
         if not os.path.isfile(xex):
             fail("El paquete no tiene default.xex.")
+        # Los datos del juego van dentro del APK (assets/juego, ver android/app/build.gradle.kts);
+        # build/ no se versiona.
+        juego = os.path.join(ROOT, "build", "juego")
+        shutil.rmtree(juego, ignore_errors=True)
+        shutil.copytree(out, juego)
+        lista = []
+        for base, _, files in os.walk(juego):
+            for name in sorted(files):
+                full = os.path.join(base, name)
+                lista.append(f"{os.path.relpath(full, juego).replace(os.sep, '/')}\t{os.path.getsize(full)}")
+        with open(os.path.join(ROOT, "build", "juego-lista.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(sorted(lista)) + "\n")
+        print(f"Datos del juego para el APK: {len(lista)} archivos")
         dest = os.path.join(OUTRUN, "private", "assets")
         os.makedirs(dest, exist_ok=True)
         shutil.copyfile(xex, os.path.join(dest, "default.xex"))

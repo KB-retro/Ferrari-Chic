@@ -101,7 +101,9 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon -q assembleRelease 2>&1 | tail -60 > registro/5-apk.txt || { tail -40 registro/5-apk.txt; exit 1; }
           ls -la android/app/build/outputs/apk/release/ >> registro/5-apk.txt
-          unzip -l android/app/build/outputs/apk/release/*.apk | grep -E "\.so|assets/" >> registro/5-apk.txt
+          # Sin los nombres de los archivos del juego (la rama de registros es pública).
+          unzip -l android/app/build/outputs/apk/release/*.apk | grep -E "\.so|assets/" | grep -v "assets/juego/" >> registro/5-apk.txt
+          echo "assets/juego: $(unzip -l android/app/build/outputs/apk/release/*.apk | grep -c "assets/juego/") archivos" >> registro/5-apk.txt
           rm -rf android/app/build/outputs
 
       - name: Guardar el registro en la rama «registros»

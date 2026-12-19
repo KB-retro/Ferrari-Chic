@@ -105,6 +105,8 @@ public final class LanzadorActivity extends Activity {
         Estilo.pantallaCompleta(this);
         botones[ultimo].requestFocus();
         Errores.avisar(this);
+        // El APK lleva el juego: se deja copiado nada más abrir la primera vez.
+        if (!Ajustes.juegoImportado(this) && apkTraeJuego()) copiarJuegoDelApk(false);
     }
 
     private int recurso(String nombre) {
@@ -122,7 +124,22 @@ public final class LanzadorActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ jugar / importar
+    private boolean copiando;
+
+    /** ¿Lleva este APK los datos del juego (assets/juego)? */
+    private boolean apkTraeJuego() {
+        try (InputStream in = getAssets().open("juego/juego-lista.txt")) {
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     private void jugar() {
+        if (!Ajustes.juegoImportado(this) && apkTraeJuego()) {
+            copiarJuegoDelApk(true);
+            return;
+        }
         if (!Ajustes.juegoImportado(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Falta el juego")
@@ -142,6 +159,91 @@ public final class LanzadorActivity extends Activity {
         }
         pararMusica();
         startActivity(new Intent(this, JuegoActivity.class));
+    }
+
+    /** Primera vez: copia los datos del juego que lleva el APK a la carpeta de la app. */
+    private void copiarJuegoDelApk(final boolean jugarAlTerminar) {
+        if (copiando) return;
+        copiando = true;
+        LinearLayout caja = new LinearLayout(this);
+        caja.setOrientation(LinearLayout.VERTICAL);
+        caja.setPadding(Estilo.dp(this, 24), Estilo.dp(this, 16), Estilo.dp(this, 24), Estilo.dp(this, 8));
+        final TextView texto = Estilo.texto(this, "Preparando OutRun Online Arcade (solo la primera vez)…", 15, Estilo.TEXTO, false);
+        final ProgressBar barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        barra.setMax(1000);
+        caja.addView(texto);
+        caja.addView(barra, new LinearLayout.LayoutParams(-1, -2));
+        final AlertDialog dialogo = new AlertDialog.Builder(this).setTitle("Instalando el juego")
+                .setView(caja).setCancelable(false).show();
+        final Handler ui = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            String error = null;
+            File destino = Ajustes.juego(this);
+            File marca = new File(Ajustes.carpeta(this), "importado.txt");
+            try {
+                java.util.List<String> rutas = new java.util.ArrayList<>();
+                java.util.List<Long> tamanos = new java.util.ArrayList<>();
+                long total = 0;
+                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        getAssets().open("juego/juego-lista.txt"), java.nio.charset.StandardCharsets.UTF_8))) {
+                    String l;
+                    while ((l = r.readLine()) != null) {
+                        int t = l.indexOf('\t');
+                        if (t <= 0) continue;
+                        String ruta = l.substring(0, t);
+                        if (ruta.contains("..")) throw new IOException("Lista del juego no válida");
+                        rutas.add(ruta);
+                        long n = Long.parseLong(l.substring(t + 1).trim());
+                        tamanos.add(n);
+                        total += n;
+                    }
+                }
+                long libre = Ajustes.carpeta(this).getUsableSpace();
+                if (libre < total + 100L * 1024 * 1024)
+                    throw new IOException("No hay espacio: hacen falta " + (total / 1048576 + 100)
+                            + " MB libres y hay " + libre / 1048576 + " MB.");
+                marca.delete();
+                borrar(destino);
+                byte[] buffer = new byte[1 << 16];
+                long hecho = 0, ultimo = 0;
+                for (int i = 0; i < rutas.size(); i++) {
+                    File f = new File(destino, rutas.get(i));
+                    f.getParentFile().mkdirs();
+                    try (InputStream in = getAssets().open("juego/" + rutas.get(i), android.content.res.AssetManager.ACCESS_STREAMING);
+                         OutputStream o = new FileOutputStream(f)) {
+                        int n;
+                        while ((n = in.read(buffer)) > 0) {
+                            o.write(buffer, 0, n);
+                            hecho += n;
+                            long ahora = android.os.SystemClock.uptimeMillis();
+                            if (ahora - ultimo > 150) {
+                                ultimo = ahora;
+                                final int p = (int) (hecho * 1000 / Math.max(1, total));
+                                ui.post(() -> barra.setProgress(p));
+                            }
+                        }
+                    }
+                    if (f.length() != tamanos.get(i)) throw new IOException("Copia incompleta: " + rutas.get(i));
+                }
+                try (OutputStream o = new FileOutputStream(marca)) {
+                    o.write("OutRun Online Arcade 58410968 (APK)\n".getBytes());
+                }
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage() != null ? e.getMessage() : e.toString();
+                borrar(destino);
+            }
+            final String fallo = error;
+            ui.post(() -> {
+                copiando = false;
+                dialogo.dismiss();
+                if (fallo == null) {
+                    if (jugarAlTerminar) jugar();
+                } else {
+                    new AlertDialog.Builder(this).setTitle("No se pudo instalar el juego").setMessage(fallo)
+                            .setPositiveButton("Aceptar", null).show();
+                }
+            });
+        }, "copiar-juego").start();
     }
 
     private void elegirPaquete() {

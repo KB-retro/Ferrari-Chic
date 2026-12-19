@@ -23,8 +23,8 @@ llevado a Android arm64: la `default.xex` de Xbox 360 traducida a C++ con
 - Ilustración a pantalla completa (16:9 en pantallas panorámicas, 4:3 en el resto) con la BSO
   del lanzador y cinco botones: **Jugar**, **Opciones**, **Calidad gráfica**, **Backup de
   partidas** y **Salir**. Todo se maneja con el mando (cruceta, Ⓐ, Ⓑ, START = jugar).
-- La primera vez, **Jugar** pide tu paquete XBLA (el archivo de ~370 MB de
-  `58410968/000D0000`, o un `.zip` que lo contenga) y lo importa a la carpeta de la app.
+- El APK lleva el juego: la primera vez que se abre lo copia a la carpeta de la app (una barra
+  de progreso, un minuto o dos) y ya está listo para jugar.
 - **Opciones** por secciones (Juego, Imagen, Controles, Rendimiento, Créditos), guardadas al
   momento en el mismo `outrun.toml` que el port de PC; L1/R1 cambian de sección.
 - **Backup**: copia de tus partidas y ajustes en un `.zip` y restauración.
@@ -66,9 +66,9 @@ mayoría de Snapdragon 8xx y Dimensity/Exynos recientes).
    Se guarda 14 días. Todas las compilaciones se firman con la misma clave, así que cada APK
    se instala encima del anterior y conserva tus partidas.
 
-El paquete solo se usa al compilar: de él sale la `default.xex`, que se recompila a C++. El APK
-no lleva los datos del juego; en el móvil se importan desde tu paquete. Ni el paquete ni el
-código generado se guardan en el repositorio ni en la caché de Actions.
+Al compilar, de tu paquete sale la `default.xex` (que se recompila a C++) y los datos del juego,
+que van dentro del APK. Por eso el APK solo sale en el ZIP cifrado. Ni el paquete ni el código
+generado se guardan en el repositorio ni en la caché de Actions.
 
 ## Cómo está hecho
 
