@@ -179,19 +179,41 @@ public final class LanzadorActivity extends Activity {
                     if (fd == null) throw new IOException("No se puede abrir el archivo elegido.");
                     FileChannel canal;
                     FileInputStream entrada = fd.createInputStream();
+                    boolean posicionable;
+                    try {
+                        posicionable = entrada.getChannel().size() > 0;
+                    } catch (IOException e) {
+                        posicionable = false;
+                    }
+                    // Mirar los 4 primeros bytes sin perderlos (vale también para flujos de la nube).
+                    java.io.BufferedInputStream flujo = new java.io.BufferedInputStream(entrada, 1 << 16);
+                    flujo.mark(8);
                     byte[] magia = new byte[4];
-                    int leidos = entrada.read(magia);
-                    entrada.getChannel().position(fd.getStartOffset());
+                    int leidos = flujo.read(magia, 0, 4);
+                    flujo.reset();
                     if (leidos == 4 && magia[0] == 'P' && magia[1] == 'K') {
                         ui.post(() -> texto.setText("Buscando el paquete dentro del ZIP…"));
-                        sacarDelZip(entrada, temporal, ui, texto);
+                        sacarDelZip(flujo, temporal, ui, texto);
+                        canal = new FileInputStream(temporal).getChannel();
+                    } else if (!posicionable) {
+                        // Archivos de la nube (Drive…) llegan como flujo: se copian antes de leerlos.
+                        ui.post(() -> texto.setText("Copiando el paquete al móvil…"));
+                        try (OutputStream o = new FileOutputStream(temporal)) {
+                            byte[] buf = new byte[1 << 16];
+                            int n;
+                            while ((n = flujo.read(buf)) > 0) o.write(buf, 0, n);
+                        }
                         canal = new FileInputStream(temporal).getChannel();
                     } else {
-                        canal = entrada.getChannel();
+                        canal = entrada.getChannel();   // lecturas por posición, no importa dónde quedó
                     }
                     try (FileChannel c = canal) {
                         Stfs paquete = new Stfs(c);
                         if (!paquete.tiene("default.xex")) throw new Stfs.Error("El paquete no tiene default.xex.");
+                        long libre = Ajustes.carpeta(this).getUsableSpace();
+                        if (libre < paquete.total + 200L * 1024 * 1024)
+                            throw new Stfs.Error("No hay espacio: hacen falta " + (paquete.total / 1048576 + 200)
+                                    + " MB libres y hay " + libre / 1048576 + " MB.");
                         ui.post(() -> texto.setText("Copiando los archivos del juego…"));
                         final long[] marcaTiempo = { 0 };
                         paquete.extraer(destino, (hecho, total) -> {
