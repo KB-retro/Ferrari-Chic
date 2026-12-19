@@ -146,7 +146,7 @@ index fe2f16f..9def9db 100644
    X_RESULT SetState(uint32_t u,X_INPUT_VIBRATION* v)override{return pad_.SetState(u,v);}
    X_RESULT GetKeystroke(uint32_t u,uint32_t f,X_INPUT_KEYSTROKE* k)override{return pad_.GetKeystroke(u,f,k);}
 diff --git a/src/graphics_api.h b/src/graphics_api.h
-index 9ecfedd..4274bf1 100644
+index 9ecfedd..4c8a89a 100644
 --- a/src/graphics_api.h
 +++ b/src/graphics_api.h
 @@ -35,6 +35,9 @@
@@ -201,21 +201,7 @@ index 9ecfedd..4274bf1 100644
    return false;
  #endif
    const bool chosen = requested == "d3d12" || requested == "vulkan";
-@@ -119,7 +137,12 @@ inline Choice Resolve(const std::string& requested, bool native, bool wine, bool
-   c.steam_deck = steam_deck;
-   c.chosen = requested == "d3d12" || requested == "vulkan";
-   c.windows_build = windows_build;
--#if !defined(_WIN32)
-+#if defined(__ANDROID__)
-+  // librexruntime.so's folder (nativeLibraryDir in the APK).
-+  const auto plugin = rex::filesystem::GetExecutableFolder() / "librexgpu-xenos.so";
-+  if (dlopen(plugin.c_str(), RTLD_NOW | RTLD_GLOBAL) != nullptr) return true;
-+  return dlopen("librexgpu-xenos.so", RTLD_NOW | RTLD_GLOBAL) != nullptr;
-+#elif !defined(_WIN32)
-   c.resolved = "vulkan";  // the only API of the native Linux build
-   return c;
- #endif
-@@ -135,12 +158,18 @@ inline Choice Resolve(const std::string& requested, bool native, bool wine, bool
+@@ -135,12 +153,18 @@ inline Choice Resolve(const std::string& requested, bool native, bool wine, bool
  
  // Loads rexgpu-xenos.dll from the exe's folder (its cvars register on load).
  inline bool RegisterGpuPluginCvars() {
@@ -236,20 +222,6 @@ index 9ecfedd..4274bf1 100644
  #else
    wchar_t exe[MAX_PATH] = {};
    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-@@ -165,7 +194,12 @@ inline std::string Describe(const Choice& c) {
-     return "auto (NVIDIA Direct3D 12, otherwise Vulkan)";
-   }
-   std::string s = c.resolved == "vulkan" ? "Vulkan" : "Direct3D 12";
--#if !defined(_WIN32)
-+#if defined(__ANDROID__)
-+  // librexruntime.so's folder (nativeLibraryDir in the APK).
-+  const auto plugin = rex::filesystem::GetExecutableFolder() / "librexgpu-xenos.so";
-+  if (dlopen(plugin.c_str(), RTLD_NOW | RTLD_GLOBAL) != nullptr) return true;
-+  return dlopen("librexgpu-xenos.so", RTLD_NOW | RTLD_GLOBAL) != nullptr;
-+#elif !defined(_WIN32)
-   return s + " (native Linux)";
- #endif
-   if (c.chosen && c.old_windows && c.resolved == "d3d12")
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
 index 5b856b6..0769047 100644
 --- a/src/native_gpu.cpp
