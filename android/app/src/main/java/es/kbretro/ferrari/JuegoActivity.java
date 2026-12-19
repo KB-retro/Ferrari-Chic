@@ -46,6 +46,7 @@ public final class JuegoActivity extends SDLActivity {
         if (Ajustes.rendimientoSostenido(this)) {
             try { getWindow().setSustainedPerformanceMode(true); } catch (RuntimeException ignored) { }
         }
+        elegirFrecuencia();
         Nativo.vibracion = new Vibracion(this);
         Nativo.vibracion.nivel(Ajustes.vibracion(this));
 
@@ -63,6 +64,27 @@ public final class JuegoActivity extends SDLActivity {
         }
         actualizarTactiles();
         Estilo.pantallaCompleta(this);
+    }
+
+    /** 60 Hz para los 60 fotogramas del juego (menos batería y calor); la frecuencia más alta
+     *  de la pantalla si «Fotogramas por segundo» pide más (Plume intercala los de en medio). */
+    private void elegirFrecuencia() {
+        try {
+            String fps = Ajustes.leer(this, "outrun_frame_rate", "60");
+            boolean alta = !fps.equals("60") && Ajustes.leer(this, "gpu_native", "true").equals("true");
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode actual = d.getMode(), elegido = actual;
+            for (android.view.Display.Mode m : d.getSupportedModes()) {
+                if (m.getPhysicalWidth() != actual.getPhysicalWidth() || m.getPhysicalHeight() != actual.getPhysicalHeight()) continue;
+                float r = m.getRefreshRate(), e = elegido.getRefreshRate();
+                if (alta ? r > e : Math.abs(r - 60f) < Math.abs(e - 60f)) elegido = m;
+            }
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = elegido.getModeId();
+            getWindow().setAttributes(lp);
+        } catch (RuntimeException e) {
+            android.util.Log.w("Ferrari", "frecuencia", e);
+        }
     }
 
     @Override protected String[] getLibraries() {

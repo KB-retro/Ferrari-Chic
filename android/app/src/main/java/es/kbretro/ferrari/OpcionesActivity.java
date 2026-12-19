@@ -99,6 +99,9 @@ public final class OpcionesActivity extends Activity {
                     toml("Filtro de texturas", "gpu_native_texture_filtering",
                             new String[] { "Sin anisotrópico", "Anisotrópico 2x", "Anisotrópico 4x", "Anisotrópico 8x", "Anisotrópico 16x" },
                             new String[] { "0", "1", "2", "3", "4" });
+                    toml("Fotogramas por segundo", "outrun_frame_rate",
+                            new String[] { "60 (los del juego)", "90 (intercalados)", "120 (intercalados)", "Los de la pantalla" },
+                            new String[] { "60", "90", "120", "1" });
                     toml("Filtro de imagen", "outrun_present_filter", new String[] { "No", "Nitidez (AMD CAS)", "AMD FSR 1" },
                             new String[] { "0", "1", "2" });
                 }
@@ -219,6 +222,7 @@ public final class OpcionesActivity extends Activity {
                     Ajustes.poner(this, "gpu_native_msaa", "4");
                     Ajustes.poner(this, "gpu_native_texture_filtering", "2");
                     Ajustes.poner(this, "outrun_present_filter", "0");
+                    Ajustes.poner(this, "outrun_frame_rate", "60");
                     break;
                 case 2: e.remove("tactiles").remove("direccion").remove("opacidad").remove("vibracion_tactil"); break;
                 case 3: e.remove("sostenido"); break;
