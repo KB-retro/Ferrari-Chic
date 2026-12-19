@@ -25,8 +25,10 @@ cmake --build "$BUILD" --target outrun rexgpu-xenos -- $KEEP
 
 LIBS="$ROOT/android/app/src/main/jniLibs/arm64-v8a"
 rm -rf "$LIBS"; mkdir -p "$LIBS"
+# Solo lo compilado para Android: third_party/rexglue-sdk/out también tiene las de PC
+# (out/linux-amd64, del recompilador de tools/codegen.sh) con los mismos nombres.
 for so in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so; do
-  f=$(find "$BUILD" "$ROOT/third_party/rexglue-sdk/out" -name "$so" -type f 2>/dev/null | head -1)
+  f=$(find "$BUILD" "$ROOT/third_party/rexglue-sdk/out/linux-arm64" -name "$so" -type f 2>/dev/null | head -1)
   [ -n "$f" ] || { echo "No se generó $so"; exit 1; }
   cp "$f" "$LIBS/"
 done
@@ -35,4 +37,8 @@ cp "$(find "$NDK/toolchains/llvm/prebuilt" -path '*aarch64-linux-android/libc++_
 STRIP=$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip | head -1)
 [ -n "$STRIP" ] || { echo "No encuentro llvm-strip en el NDK"; exit 1; }
 "$STRIP" --strip-unneeded "$LIBS"/*.so
+READELF=$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-readelf | head -1)
+for so in "$LIBS"/*.so; do
+  "$READELF" -h "$so" | grep -q "AArch64" || { echo "$(basename "$so") no es arm64"; exit 1; }
+done
 ls -la "$LIBS"
