@@ -56,7 +56,16 @@ foreach(_f CLOCK_CAST JTHREAD FROM_CHARS_FLOAT)
 endforeach()
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/native/libcxx_compat.h>")
 
+# ccache (si está) para el SDK y las bibliotecas; nunca para el juego (código generado de
+# la xex): así la caché de Actions no guarda nada derivado del juego.
+find_program(FERRARI_CCACHE ccache)
+if(FERRARI_CCACHE)
+    set(CMAKE_C_COMPILER_LAUNCHER "${FERRARI_CCACHE}")
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${FERRARI_CCACHE}")
+endif()
+
 add_subdirectory(third_party/outrun)
+set_target_properties(outrun PROPERTIES C_COMPILER_LAUNCHER "" CXX_COMPILER_LAUNCHER "")
 
 # Puente con la app (mando táctil, vibración): native/ferrari_android.cpp.
 target_sources(outrun PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/native/ferrari_android.cpp")

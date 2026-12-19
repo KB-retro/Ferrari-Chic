@@ -25,7 +25,7 @@ jobs:
       - name: Herramientas
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build clang-20 lld-20 pkg-config \
+          sudo apt-get install -y -qq ninja-build clang-20 lld-20 pkg-config ccache \
             libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
             libxss-dev libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
             libasound2-dev libpulse-dev libdecor-0-dev libxtst-dev libxinerama-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev > /dev/null
@@ -78,8 +78,15 @@ jobs:
           path: build/dxc-android/lib/libdxcompiler.so
           key: dxc-android-${{ hashFiles('tools/dxc_android.sh') }}
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-android-${{ github.run_id }}
+          restore-keys: ccache-android-
+
       - name: Compilación Android (NDK)
         run: |
+          export CCACHE_DIR=$HOME/.cache/ccache CCACHE_MAXSIZE=3G CCACHE_BASEDIR=$GITHUB_WORKSPACE CCACHE_COMPILERCHECK=content
           set -o pipefail
           sh tools/compilar_nativo.sh -k > "$RUNNER_TEMP/nativo.log" 2>&1 || FALLO=1
           grep -E "error:|Error |CMake Error|undefined (symbol|reference)|FAILED:" "$RUNNER_TEMP/nativo.log" \
