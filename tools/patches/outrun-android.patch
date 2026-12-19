@@ -418,7 +418,7 @@ index 5b856b6..935981c 100644
    const float guest = surface ? float(1u << ((g32(surface + 24) >> 16) & 3)) : 1.0f;
    g_occ.factor[q] = guest / host;
 diff --git a/src/native_shaders.cpp b/src/native_shaders.cpp
-index 14763ec..04b9e11 100644
+index 14763ec..481ff51 100644
 --- a/src/native_shaders.cpp
 +++ b/src/native_shaders.cpp
 @@ -63,7 +63,7 @@ namespace {
@@ -426,7 +426,7 @@ index 14763ec..04b9e11 100644
  // 6: constants as one register file (no per-name members).
  // 7: 2D fetches with unnormalized coordinates (tx_coord_denorm) take texels.
 -constexpr int kTranslationVersion = 7;
-+constexpr int kTranslationVersion = 8;
++constexpr int kTranslationVersion = 9;
  
  // The cache folder's translations, read into memory at start by a background thread (and each new
  // translation added as it is written), so the game thread never opens shader files: a race's first
@@ -438,7 +438,7 @@ index 14763ec..04b9e11 100644
      return text;
    }
    replace_once(text, "float g_AlphaThreshold : packoffset(c17.x);",
-@@ -197,6 +198,317 @@ uint32_t cb_bytes(const std::string& text, bool vertex) {
+@@ -197,6 +198,320 @@ uint32_t cb_bytes(const std::string& text, bool vertex) {
    return top * 16;
  }
  
@@ -522,11 +522,13 @@ index 14763ec..04b9e11 100644
 +    i += wc;
 +  }
 +
-+  if (!has_int64 || !ulong_id || !push_struct_id || !uint_id) return;
++  if (!has_int64 || !ulong_id || !push_struct_id) return;
 +
 +  uint32_t bound = w[3];
 +  auto new_id = [&]() { return bound++; };
 +
++  const bool need_uint_id = (uint_id == 0);
++  if (need_uint_id) uint_id = new_id();
 +  const uint32_t runtimearr_uint_id = new_id();
 +  const uint32_t constbuf_struct_id = new_id();
 +  const uint32_t ptr_psb_constbuf_id = new_id();
@@ -608,6 +610,7 @@ index 14763ec..04b9e11 100644
 +      if (!emitted_types && (w[i + 1] == push_struct_id || w[i + 1] == ptr_pc_ulong_id) &&
 +          (op == OpTypeStruct || op == OpTypePointer)) {
 +        emitted_types = true;
++        if (need_uint_id) emit({OpTypeInt, uint_id, 32, 0});
 +        if (need_int_id) emit({OpTypeInt, int_id, 32, 1});
 +        if (need_int_0) emit({OpConstant, int_id, int_0_id, 0});
 +        if (need_uint_2) emit({OpConstant, uint_id, uint_2_id, 2});
@@ -756,7 +759,7 @@ index 14763ec..04b9e11 100644
  struct Dxc {
    IDxcCompiler3* compiler = nullptr;
    IDxcUtils* utils = nullptr;
-@@ -260,6 +572,7 @@ struct Dxc {
+@@ -260,6 +575,7 @@ struct Dxc {
        const auto* p = static_cast<const uint8_t*>(object->GetBufferPointer());
        dxil.assign(p, p + object->GetBufferSize());
        object->Release();
