@@ -68,11 +68,11 @@ final class Ajustes {
             poner(c, "gpu_native_texture_filtering", "2");
             poner(c, "outrun_present_filter", "1");
         } else {
-            // Dimensity 8300 / Snapdragon 865 / otros: 0.75x + AMD FSR 1 + anisotrópico 2x + HUD HD.
+            // Dimensity 8300 / Snapdragon 865 / otros: 1x nativo con CAS, anisotrópico 2x y HUD HD.
             poner(c, "resolution_scale", "1");
-            poner(c, "gpu_native_scale_pct", "75");
+            poner(c, "gpu_native_scale_pct", "100");
             poner(c, "gpu_native_texture_filtering", "1");
-            poner(c, "outrun_present_filter", "2");
+            poner(c, "outrun_present_filter", "1");
         }
         poner(c, "gpu_native_msaa", "1");
         poner(c, "outrun_hud", "2");
