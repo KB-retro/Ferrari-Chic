@@ -231,17 +231,8 @@ public final class OpcionesActivity extends Activity {
                     Ajustes.poner(this, "outrun_audio_initial_volume", "true");
                     break;
                 case 1:
-                    Ajustes.poner(this, "resolution_scale", "1");
-                    Ajustes.poner(this, "gpu_native_scale_pct", "100");
-                    Ajustes.poner(this, "outrun_aspect_ratio", "0");
-                    Ajustes.poner(this, "vsync", "true");
-                    Ajustes.poner(this, "show_fps", "false");
-                    Ajustes.poner(this, "outrun_hud", "0");
                     e.remove("renderizador");
-                    Ajustes.poner(this, "gpu_native_msaa", "4");
-                    Ajustes.poner(this, "gpu_native_texture_filtering", "2");
-                    Ajustes.poner(this, "outrun_present_filter", "0");
-                    Ajustes.poner(this, "outrun_frame_rate", "60");
+                    Ajustes.aplicarPerfilRecomendado(this);
                     break;
                 case 2: e.remove("tactiles").remove("direccion").remove("opacidad").remove("vibracion_tactil"); break;
                 case 3: e.remove("sostenido"); break;

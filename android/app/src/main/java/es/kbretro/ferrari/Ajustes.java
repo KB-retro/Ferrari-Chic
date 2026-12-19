@@ -41,10 +41,7 @@ final class Ajustes {
             try (InputStream in = c.getAssets().open("outrun.toml")) {
                 Files.copy(in, f.toPath());
             }
-            // Valores iniciales pensados para GPU móvil (Mali/Adreno).
-            poner(c, "gpu_native_msaa", "1");
-            poner(c, "gpu_native_texture_filtering", "0");
-            poner(c, "occlusion_query_enable", "false");
+            aplicarPerfilRecomendado(c);
         }
         // Renderizador: usar siempre Plume (el nativo del port de PC) cuando el APK lo trae.
         boolean plume = hayPlume(c);
@@ -53,6 +50,37 @@ final class Ajustes {
         poner(c, "gpu", "\"vulkan\"");
         poner(c, "fullscreen", "true");
         poner(c, "license_mask", "1");
+    }
+
+    /** Ajustes visuales y de rendimiento recomendados según el SoC (SD 8 Gen 2 vs Dimensity 8300 / SD 865 / otros). */
+    static void aplicarPerfilRecomendado(Context c) {
+        String soc = "";
+        if (android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.SOC_MODEL != null) {
+            soc = android.os.Build.SOC_MODEL.toUpperCase(java.util.Locale.ROOT);
+        }
+        String hw = (android.os.Build.BOARD + " " + android.os.Build.HARDWARE).toLowerCase(java.util.Locale.ROOT);
+        boolean gamaAlta = soc.contains("SM8550") || soc.contains("QCS8550") || soc.contains("SM8650")
+                || hw.contains("kalama") || hw.contains("pineapple");
+        if (gamaAlta) {
+            // Snapdragon 8 Gen 2+: 2x nítido con CAS, anisotrópico 4x y HUD HD.
+            poner(c, "resolution_scale", "2");
+            poner(c, "gpu_native_scale_pct", "200");
+            poner(c, "gpu_native_texture_filtering", "2");
+            poner(c, "outrun_present_filter", "1");
+        } else {
+            // Dimensity 8300 / Snapdragon 865 / otros: 0.75x + AMD FSR 1 + anisotrópico 2x + HUD HD.
+            poner(c, "resolution_scale", "1");
+            poner(c, "gpu_native_scale_pct", "75");
+            poner(c, "gpu_native_texture_filtering", "1");
+            poner(c, "outrun_present_filter", "2");
+        }
+        poner(c, "gpu_native_msaa", "1");
+        poner(c, "outrun_hud", "2");
+        poner(c, "occlusion_query_enable", "false");
+        poner(c, "outrun_aspect_ratio", "0");
+        poner(c, "vsync", "true");
+        poner(c, "show_fps", "false");
+        poner(c, "outrun_frame_rate", "60");
     }
 
     /** ¿Este APK trae Plume (libdxcompiler.so y la lista de pipelines)? */
