@@ -411,6 +411,7 @@ public final class LanzadorActivity extends Activity {
         Estilo.pantallaCompleta(this);
         empezarMusica();
         botones[ultimo].requestFocus();
+        Errores.avisar(this);
     }
 
     @Override protected void onPause() {

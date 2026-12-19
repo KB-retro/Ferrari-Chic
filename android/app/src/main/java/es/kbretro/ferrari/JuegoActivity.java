@@ -28,8 +28,11 @@ public final class JuegoActivity extends SDLActivity {
     private AlertDialog menu;
     private InputManager.InputDeviceListener oyenteMandos;
     private long menuCerradoEn;
+    private long iniciadoEn;
+    private boolean salidaVoluntaria;
 
     @Override protected void onCreate(Bundle b) {
+        iniciadoEn = android.os.SystemClock.uptimeMillis();
         // Antes de cargar las bibliotecas: dónde están el juego, las partidas y outrun.toml.
         try {
             android.system.Os.setenv("FERRARI_DATA", Ajustes.carpeta(this).getAbsolutePath(), true);
@@ -168,6 +171,7 @@ public final class JuegoActivity extends SDLActivity {
         });
         opcion(caja, "⌂  Volver al lanzador", false, this::volverAlLanzador);
         opcion(caja, "✕  Salir del juego", false, () -> {
+            salidaVoluntaria = true;
             Errores.terminar(this);
             finishAndRemoveTask();
             android.os.Process.killProcess(android.os.Process.myPid());
@@ -207,6 +211,7 @@ public final class JuegoActivity extends SDLActivity {
     }
 
     private void volverAlLanzador() {
+        salidaVoluntaria = true;
         Errores.terminar(this);
         startActivity(new Intent(this, LanzadorActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -243,7 +248,9 @@ public final class JuegoActivity extends SDLActivity {
         }
         Nativo.vibracion = null;
         boolean fin = isFinishing();
-        if (fin) Errores.terminar(this);
+        if (fin && (salidaVoluntaria || android.os.SystemClock.uptimeMillis() - iniciadoEn >= 5000)) {
+            Errores.terminar(this);
+        }
         super.onDestroy();
         // El runtime y SDL no se pueden arrancar dos veces en el mismo proceso: al terminar
         // la partida (Salir del juego del propio OutRun incluido) se cierra el proceso :juego.
