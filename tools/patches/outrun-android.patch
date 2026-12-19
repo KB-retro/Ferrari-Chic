@@ -223,7 +223,7 @@ index 9ecfedd..4c8a89a 100644
    wchar_t exe[MAX_PATH] = {};
    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..7dcee9f 100644
+index 5b856b6..935981c 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -169,8 +169,15 @@ REXCVAR_DEFINE_BOOL(gpu_native_log_creation, false, "GPU",
@@ -399,7 +399,16 @@ index 5b856b6..7dcee9f 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9406,7 +9425,7 @@ void query_begin(uint32_t object) {
+@@ -9381,6 +9400,8 @@ void close_open_query() {
+ }
+ 
+ void query_begin(uint32_t object) {
++  static const bool occ_on = rex::cvar::GetFlagByName("occlusion_query_enable") != "false";
++  if (!occ_on) return;
+   if (!ensure_device() || !ensure_occlusion()) return;
+   begin_frame();
+   close_open_query();
+@@ -9406,7 +9427,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.
