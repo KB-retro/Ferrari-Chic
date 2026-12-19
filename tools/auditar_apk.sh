@@ -1,0 +1,64 @@
+#!/bin/sh
+# Ferrari-Chic: auditoría del APK antes de darlo por bueno.
+#  - Cada .so: sus dependencias (NEEDED) están en el APK o son bibliotecas públicas de Android.
+#  - Cada .so: arm64, sin símbolos sin resolver que no exporte nadie del APK ni del sistema.
+#  - Recursos: los cinco iconos, los dos fondos, outrun.toml, el juego (assets/juego) y Plume.
+# Uso: ANDROID_NDK_HOME=… sh tools/auditar_apk.sh <apk>
+set -eu
+APK=$1
+NDK=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:?Define ANDROID_NDK_HOME}}
+BIN=$(dirname "$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-readelf | head -1)")
+SYSROOT=$(find "$NDK/toolchains/llvm/prebuilt" -type d -path '*sysroot/usr/lib/aarch64-linux-android/30' | head -1)
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+unzip -q -o "$APK" 'lib/arm64-v8a/*' -d "$W"
+LIBS="$W/lib/arm64-v8a"
+FALLOS=0
+mal() { echo "FALLO: $*"; FALLOS=$((FALLOS + 1)); }
+
+# Bibliotecas que Android garantiza a las apps (NDK, API 30).
+SISTEMA="libc.so libm.so libdl.so liblog.so libandroid.so libvulkan.so libz.so libEGL.so libGLESv2.so
+libGLESv3.so libOpenSLES.so libaaudio.so libmediandk.so libjnigraphics.so libnativewindow.so libsync.so
+libamidi.so libbinder_ndk.so libcamera2ndk.so libneuralnetworks.so libstdc++.so"
+
+# Símbolos que exporta el sistema (stubs del NDK) y el APK.
+: > "$W/exportados"
+for so in "$SYSROOT"/*.so "$LIBS"/*.so; do
+  "$BIN/llvm-nm" -D --defined-only "$so" 2>/dev/null | awk '{print $NF}' | sed 's/@.*//' >> "$W/exportados"
+done
+sort -u "$W/exportados" -o "$W/exportados"
+
+for so in "$LIBS"/*.so; do
+  n=$(basename "$so")
+  "$BIN/llvm-readelf" -h "$so" | grep -q "AArch64" || mal "$n no es arm64"
+  for dep in $("$BIN/llvm-readelf" -d "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+    if [ -f "$LIBS/$dep" ]; then continue; fi
+    echo " $SISTEMA " | tr '\n' ' ' | grep -q " $dep " || mal "$n necesita $dep, que no está en el APK ni en Android"
+  done
+  "$BIN/llvm-nm" -D --undefined-only "$so" | awk '{print $NF}' | sed 's/@.*//' | sort -u > "$W/faltan"
+  sin=$(comm -23 "$W/faltan" "$W/exportados" | grep -v '^__cxa_\|^_ITM_\|^__gmon_start__\|^__register_frame_info\|^__deregister_frame_info' || true)
+  if [ -n "$sin" ]; then
+    mal "$n tiene símbolos sin resolver: $(echo "$sin" | head -8 | tr '\n' ' ')"
+  fi
+  echo "ok  $n  ($(du -h "$so" | cut -f1); necesita: $("$BIN/llvm-readelf" -d "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | tr '\n' ' '))"
+done
+
+for f in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so libc++_shared.so; do
+  [ -f "$LIBS/$f" ] || mal "falta lib/arm64-v8a/$f"
+done
+[ -f "$LIBS/libdxcompiler.so" ] && echo "Plume: sí (libdxcompiler.so)" || echo "Plume: no (renderizador clásico)"
+
+unzip -l "$APK" > "$W/lista"
+for r in res/ assets/outrun.toml assets/juego/juego-lista.txt assets/juego/default.xex; do
+  grep -q " $r" "$W/lista" || mal "falta $r en el APK"
+done
+if [ -f "$LIBS/libdxcompiler.so" ]; then
+  grep -q " assets/nativo/native_pipelines.bin" "$W/lista" || mal "Plume sin assets/nativo/native_pipelines.bin"
+fi
+echo "Archivos del juego en el APK: $(grep -c ' assets/juego/' "$W/lista")"
+
+if [ "$FALLOS" -gt 0 ]; then
+  echo "Auditoría: $FALLOS fallos"
+  exit 1
+fi
+echo "Auditoría: todo correcto"

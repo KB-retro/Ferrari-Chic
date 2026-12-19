@@ -104,7 +104,10 @@ jobs:
           # Sin los nombres de los archivos del juego (la rama de registros es pública).
           unzip -l android/app/build/outputs/apk/release/*.apk | grep -E "\.so|assets/" | grep -v "assets/juego/" >> registro/5-apk.txt
           echo "assets/juego: $(unzip -l android/app/build/outputs/apk/release/*.apk | grep -c "assets/juego/") archivos" >> registro/5-apk.txt
+          sh tools/auditar_apk.sh android/app/build/outputs/apk/release/app-release.apk > registro/6-auditoria.txt 2>&1 || FALLO=1
+          cat registro/6-auditoria.txt
           rm -rf android/app/build/outputs
+          [ -z "${FALLO:-}" ]
 
       - name: Guardar el registro en la rama «registros»
         if: always()
