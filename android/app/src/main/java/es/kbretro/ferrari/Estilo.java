@@ -91,8 +91,14 @@ final class Estilo {
     static boolean hayMando() {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
-            if (d != null && !d.isVirtual()
-                    && (d.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) return true;
+            if (d == null || d.isVirtual()) continue;   // las consolas Android (Retroid, AYN…) llevan el mando integrado
+            int src = d.getSources();
+            // Un mando de verdad tiene botones de mando Y palancas (ejes X/Y); el lector de
+            // huellas o los botones de algunos móviles se anuncian como «gamepad» sin ejes.
+            if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                    && (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                    && d.getMotionRange(android.view.MotionEvent.AXIS_X) != null
+                    && d.getMotionRange(android.view.MotionEvent.AXIS_Y) != null) return true;
         }
         return false;
     }
