@@ -63,3 +63,13 @@ target_sources(outrun PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/native/ferrari_androi
 # Cabeceras de imgui (en PC venían con el SDK instalado). Solo las cabeceras: el código de
 # imgui ya está dentro de librexruntime.so y una segunda copia tendría otro contexto.
 target_include_directories(outrun PRIVATE "${REXSDK_DIR}/thirdparty/imgui")
+
+# Plume (renderizador nativo): en PC sus cabeceras de SDL3, imgui y RenderDoc venían del
+# SDK instalado (OUTRUN_SDK_PREFIX); aquí salen del SDK del mismo árbol.
+if(TARGET outrun_native)
+    set(_fc_includes "${REXSDK_DIR}/thirdparty/imgui" "${REXSDK_DIR}/thirdparty/renderdoc"
+        "${REXSDK_DIR}/thirdparty/sdl3/include")
+    target_include_directories(outrun_native PRIVATE ${_fc_includes})
+    target_include_directories(outrun_plume PRIVATE ${_fc_includes})
+    target_include_directories(outrun_xenosrecomp PRIVATE ${_fc_includes})
+endif()
