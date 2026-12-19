@@ -30,6 +30,8 @@ public final class JuegoActivity extends SDLActivity {
     private long menuCerradoEn;
     private long iniciadoEn;
     private boolean salidaVoluntaria;
+    private android.os.PerformanceHintManager.Session adpf;
+    private final Handler adpfHandler = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
         iniciadoEn = android.os.SystemClock.uptimeMillis();
@@ -59,6 +61,7 @@ public final class JuegoActivity extends SDLActivity {
         elegirFrecuencia();
         Nativo.vibracion = new Vibracion(this);
         Nativo.vibracion.nivel(Ajustes.vibracion(this));
+        iniciarAdpf();
 
         tactiles = new ControlesTactiles(this);
         mLayout.addView(tactiles, new ViewGroup.LayoutParams(-1, -1));
@@ -246,6 +249,11 @@ public final class JuegoActivity extends SDLActivity {
             InputManager im = (InputManager) getSystemService(INPUT_SERVICE);
             if (im != null) im.unregisterInputDeviceListener(oyenteMandos);
         }
+        adpfHandler.removeCallbacksAndMessages(null);
+        if (adpf != null && android.os.Build.VERSION.SDK_INT >= 31) {
+            try { adpf.close(); } catch (RuntimeException ignored) { }
+            adpf = null;
+        }
         Nativo.vibracion = null;
         boolean fin = isFinishing();
         if (fin && (salidaVoluntaria || android.os.SystemClock.uptimeMillis() - iniciadoEn >= 5000)) {
@@ -255,6 +263,51 @@ public final class JuegoActivity extends SDLActivity {
         // El runtime y SDL no se pueden arrancar dos veces en el mismo proceso: al terminar
         // la partida (Salir del juego del propio OutRun incluido) se cierra el proceso :juego.
         if (fin) android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    private void iniciarAdpf() {
+        if (android.os.Build.VERSION.SDK_INT < 31) return;
+        try {
+            android.os.PerformanceHintManager pm = getSystemService(android.os.PerformanceHintManager.class);
+            if (pm == null) return;
+            int[] tids = hilosProceso();
+            if (tids.length == 0) return;
+            adpf = pm.createHintSession(tids, 16_666_667L);
+            if (adpf != null) {
+                adpfHandler.postDelayed(() -> {
+                    if (adpf != null && android.os.Build.VERSION.SDK_INT >= 34) {
+                        int[] nuevos = hilosProceso();
+                        if (nuevos.length > 0) {
+                            try { adpf.setThreads(nuevos); } catch (RuntimeException ignored) { }
+                        }
+                    }
+                }, 3500);
+                adpfHandler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (adpf == null) return;
+                        try { adpf.reportActualWorkDuration(15_500_000L); } catch (RuntimeException ignored) { }
+                        adpfHandler.postDelayed(this, 500);
+                    }
+                }, 500);
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.w("Ferrari", "ADPF", e);
+        }
+    }
+
+    private static int[] hilosProceso() {
+        java.io.File[] tareas = new java.io.File("/proc/self/task").listFiles();
+        if (tareas == null) return new int[0];
+        java.util.List<Integer> lista = new java.util.ArrayList<>();
+        for (java.io.File t : tareas) {
+            try {
+                lista.add(Integer.parseInt(t.getName()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        int[] r = new int[Math.min(lista.size(), 24)];
+        for (int i = 0; i < r.length; i++) r[i] = lista.get(i);
+        return r;
     }
 
     @Override public void onWindowFocusChanged(boolean tiene) {
