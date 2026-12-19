@@ -15,6 +15,8 @@ set(REXGLUE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(REXGLUE_USE_VULKAN ON CACHE BOOL "" FORCE)
 # Filtros de imagen del port de PC (nitidez CAS y FSR 1), como en su compilación de Linux.
 set(REXGLUE_OUTRUN_SPATIAL_FILTERS ON CACHE BOOL "" FORCE)
+# volk con las funciones de Android (Plume las enlaza a través de la copia del SDK).
+set(VOLK_STATIC_DEFINES "VK_USE_PLATFORM_ANDROID_KHR" CACHE STRING "" FORCE)
 # Renderizador nativo del port de PC (Plume, con XenosRecomp y DXC traduciendo los shaders
 # en el móvil): necesita libdxcompiler.so para Android (tools/dxc_android.sh).
 option(FERRARI_PLUME "Renderizador nativo Plume (necesita build/dxc-android/lib/libdxcompiler.so)" OFF)
