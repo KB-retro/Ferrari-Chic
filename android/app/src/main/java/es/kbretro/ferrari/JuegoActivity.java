@@ -38,7 +38,14 @@ public final class JuegoActivity extends SDLActivity {
             android.util.Log.e("Ferrari", "setenv", e);
         }
         Errores.empezar(this);
+        Errores.vigilar(this);
         super.onCreate(b);
+        if (mBrokenLibraries || mLayout == null) {
+            // SDL enseña su propio aviso con el error de carga de las bibliotecas; se guarda también
+            // para el informe del lanzador. Sin ventana del juego no hay controles que añadir.
+            Errores.anotar(this, "SDL no pudo cargar las bibliotecas del juego (mira el logcat del informe).");
+            return;
+        }
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::abrirMenu);
@@ -125,6 +132,7 @@ public final class JuegoActivity extends SDLActivity {
 
     // ------------------------------------------------------------------ menú rápido
     private void abrirMenu() {
+        if (tactiles == null) return;
         if (isFinishing() || (menu != null && menu.isShowing())) return;
         if (android.os.SystemClock.uptimeMillis() - menuCerradoEn < 400) return;
         tactiles.soltarTodo();

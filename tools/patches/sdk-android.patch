@@ -155,10 +155,10 @@ index faa4847..f669a5a 100644
  
 diff --git a/src/core/android_posix.cpp b/src/core/android_posix.cpp
 new file mode 100644
-index 0000000..f03e2c7
+index 0000000..83cddbc
 --- /dev/null
 +++ b/src/core/android_posix.cpp
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,61 @@
 +/**
 + * @file        rex/core/android_posix.cpp
 + * @brief       Android helpers missing from the SDK (Ferrari-Chic, Android port)
@@ -197,6 +197,12 @@ index 0000000..f03e2c7
 +  static bool done = false;
 +  if (done) return;
 +  done = true;
++  // The working directory of an app process is "/": use the app's own folder ($HOME, set
++  // by the Java side) so nothing relative ends up in a read-only place.
++  if (const char* home = std::getenv("HOME"); home && *home) {
++    std::error_code ec;
++    std::filesystem::current_path(home, ec);
++  }
 +  memory::AndroidInitialize();
 +  thread::AndroidInitialize();
 +}
@@ -386,6 +392,42 @@ index e932056..7fd045b 100644
    char buff[FILENAME_MAX] = "";
    readlink("/proc/self/exe", buff, FILENAME_MAX);
    std::string s(buff);
+diff --git a/src/core/logging.cpp b/src/core/logging.cpp
+index 1645848..111639e 100644
+--- a/src/core/logging.cpp
++++ b/src/core/logging.cpp
+@@ -19,6 +19,9 @@
+ 
+ #include <spdlog/sinks/rotating_file_sink.h>
+ #include <spdlog/sinks/stdout_color_sinks.h>
++#ifdef __ANDROID__
++#include <spdlog/sinks/android_sink.h>
++#endif
+ 
+ #include <toml++/toml.hpp>
+ 
+@@ -150,6 +153,9 @@ void InitLoggingEarly() {
+ 
+ #if REX_PLATFORM_WIN32
+   auto sink = std::make_shared<spdlog::sinks::msvc_sink_mt>();
++#elif REX_PLATFORM_ANDROID
++  // stdout goes nowhere on Android: early messages to logcat (tag OutRun).
++  auto sink = std::make_shared<spdlog::sinks::android_sink_mt>("OutRun");
+ #else
+   auto sink = std::make_shared<spdlog::sinks::stdout_sink_mt>();
+ #endif
+@@ -210,7 +216,11 @@ void InitLogging(const LogConfig& config) {
+ 
+   // Console sink (stdout, colored). Intended for console-subsystem processes.
+   if (config.log_to_console) {
++#if REX_PLATFORM_ANDROID
++    auto sink = std::make_shared<spdlog::sinks::android_sink_mt>("OutRun");
++#else
+     auto sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
++#endif
+     sink->set_level(spdlog::level::trace);
+     sink->set_pattern(config.console_pattern);
+     g_console_sink = sink;
 diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
 index 06a6ecb..c5825eb 100644
 --- a/src/core/threading_posix.cpp
@@ -460,6 +502,24 @@ index a644dd5..3a400fd 100644
      find_package(PkgConfig REQUIRED)
      pkg_check_modules(X11_XCB REQUIRED x11-xcb)
      # Required, not optional: vulkan/api.h pulls in <wayland-client.h> on every
+diff --git a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
+index aee54fc..13a5159 100644
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -170,7 +170,13 @@ bool ReXApp::SetupEnvironment() {
+                                         log_level_str, category_levels);
+   if (log_file_cvar.empty()) {
+     log_config.app_name = std::string(GetName());
++#if REX_PLATFORM_ANDROID
++    // Ferrari-Chic: exe_dir is the read-only nativeLibraryDir on Android; logs go beside
++    // the config (the app's own folder), or the file sink throws and the game dies silently.
++    log_config.log_dir = (config_path_.parent_path() / "logs").string();
++#else
+     log_config.log_dir = (exe_dir / "logs").string();
++#endif
+   }
+ 
+   rex::InitLogging(log_config);
 diff --git a/src/ui/surface_android.cpp b/src/ui/surface_android.cpp
 new file mode 100644
 index 0000000..79fb34c
