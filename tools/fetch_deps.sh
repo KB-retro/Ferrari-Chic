@@ -51,6 +51,10 @@ for lib in plume:plume XenosRecomp:xenosrecomp; do
   if [ ! -f "$dir/.ferrari-parcheado" ]; then
     retry git -C "$dir" submodule update --init --recursive --depth 1 --jobs 4
     git -C "$dir" apply --whitespace=nowarn "$OUT/patches/${lib##*:}.patch"
+    if [ "${lib%%:*}" = plume ] && [ -f "$ROOT/tools/patches/plume-android.patch" ]; then
+      git -C "$dir" apply --whitespace=nowarn "$ROOT/tools/patches/plume-android.patch"
+      echo "  plume: plume-android (Ferrari-Chic)"
+    fi
     touch "$dir/.ferrari-parcheado"
     echo "  ${lib%%:*}: parche del port de PC"
   fi

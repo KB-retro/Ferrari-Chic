@@ -156,8 +156,7 @@ public final class JuegoActivity extends SDLActivity {
         opcion(caja, "Controles táctiles: " + modos[modo], false, () -> {
             Ajustes.prefs(this).edit().putInt("tactiles", (modo + 1) % 3).apply();
             actualizarTactiles();
-            cerrarMenu(false);
-            abrirMenu();
+            reabrirMenu();
         });
         int dir = Ajustes.direccion(this);
         opcion(caja, "Dirección: " + (dir == 0 ? "botones" : "inclinar el móvil"), false, () -> {
@@ -165,8 +164,7 @@ public final class JuegoActivity extends SDLActivity {
             tactiles.pausar();
             tactiles.leerAjustes();
             tactiles.reanudar();
-            cerrarMenu(false);
-            abrirMenu();
+            reabrirMenu();
         });
         opcion(caja, "⌂  Volver al lanzador", false, this::volverAlLanzador);
         opcion(caja, "✕  Salir del juego", false, () -> {
@@ -196,6 +194,16 @@ public final class JuegoActivity extends SDLActivity {
 
     private void cerrarMenu(boolean ignorado) {
         if (menu != null) menu.dismiss();
+    }
+
+    private void reabrirMenu() {
+        if (menu != null) {
+            menu.setOnDismissListener(null);
+            menu.dismiss();
+            menu = null;
+        }
+        menuCerradoEn = 0;
+        abrirMenu();
     }
 
     private void volverAlLanzador() {

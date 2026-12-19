@@ -98,9 +98,10 @@ class TouchInput final : public rex::input::InputDriver {
     if (user != 0) return X_ERROR_DEVICE_NOT_CONNECTED;
     if (!state) return X_ERROR_BAD_ARGUMENTS;
     uint32_t buttons = g_buttons.load(std::memory_order_relaxed);
-    if (g_pulse.load(std::memory_order_relaxed)) {
+    const uint32_t pulse = g_pulse.load(std::memory_order_acquire);
+    if (pulse) {
       if (NowMs() < g_pulse_until.load(std::memory_order_relaxed)) {
-        buttons |= g_pulse.load(std::memory_order_relaxed);
+        buttons |= pulse;
       } else {
         g_pulse.store(0, std::memory_order_relaxed);
       }
@@ -177,7 +178,7 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_tactil(JNIEnv*, jclass, ji
 JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_pulsar(JNIEnv*, jclass, jint buttons,
                                                             jint ms) {
   g_pulse_until.store(NowMs() + std::max(ms, 30), std::memory_order_relaxed);
-  g_pulse.store(static_cast<uint32_t>(buttons) & 0xFFFF, std::memory_order_relaxed);
+  g_pulse.store(static_cast<uint32_t>(buttons) & 0xFFFF, std::memory_order_release);
   g_packet.fetch_add(1, std::memory_order_relaxed);
 }
 

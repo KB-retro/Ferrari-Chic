@@ -550,8 +550,26 @@ index 0000000..79fb34c
 +}  // namespace ui
 +}  // namespace rex
 +#endif  // REX_PLATFORM_ANDROID
+diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
+index 0f3148e..f610e5c 100644
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -30,11 +30,11 @@ REXCVAR_DEFINE_BOOL(vulkan_require_vertex_pipeline_stores_and_atomics, true, "UI
+                     "Deprecated and ignored for parity; vertexPipelineStoresAndAtomics is always "
+                     "required for Vulkan GPU emulation")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+-REXCVAR_DEFINE_BOOL(vulkan_require_geometry_shader, true, "UI/Vulkan",
++REXCVAR_DEFINE_BOOL(vulkan_require_geometry_shader, !REX_PLATFORM_ANDROID, "UI/Vulkan",
+                     "Require geometryShader support for Vulkan GPU emulation (disable to allow "
+                     "fallback primitive emulation paths)")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+-REXCVAR_DEFINE_BOOL(vulkan_require_fill_mode_non_solid, true, "UI/Vulkan",
++REXCVAR_DEFINE_BOOL(vulkan_require_fill_mode_non_solid, !REX_PLATFORM_ANDROID, "UI/Vulkan",
+                     "Require fillModeNonSolid support for Vulkan GPU emulation (disable to "
+                     "allow fallback to solid fill for line/point polygon modes)")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 diff --git a/src/ui/window_sdl.cpp b/src/ui/window_sdl.cpp
-index f58008f..798f3e7 100644
+index f58008f..9e4dcad 100644
 --- a/src/ui/window_sdl.cpp
 +++ b/src/ui/window_sdl.cpp
 @@ -29,6 +29,8 @@
@@ -563,7 +581,19 @@ index f58008f..798f3e7 100644
  #else
  #include <X11/Xlib-xcb.h>
  #include <rex/ui/surface_gnulinux.h>
-@@ -396,6 +398,14 @@ std::unique_ptr<Surface> WindowSDL::CreateSurfaceImpl(Surface::TypeFlags allowed
+@@ -161,8 +163,11 @@ bool WindowSDL::OpenImpl() {
+     // Borderless desktop fullscreen (a NULL display mode is SDL3's default).
+     SDL_SetWindowFullscreen(sdl_window_, true);
+   }
++#if !REX_PLATFORM_ANDROID
+   // SDL3 requires explicit opt-in for text input events.
++  // On Android this pops up the on-screen soft keyboard over the game.
+   SDL_StartTextInput(sdl_window_);
++#endif
+   ApplyCursorVisibilityNow();
+   SDL_ShowWindow(sdl_window_);
+ 
+@@ -396,6 +401,14 @@ std::unique_ptr<Surface> WindowSDL::CreateSurfaceImpl(Surface::TypeFlags allowed
        return std::make_unique<Win32HwndSurface>(hinstance, hwnd);
      }
    }
@@ -578,6 +608,24 @@ index f58008f..798f3e7 100644
  #else
    if (allowed_types & Surface::kTypeFlag_WaylandSurface) {
      auto* wl_display_ptr = static_cast<struct wl_display*>(
+@@ -474,9 +487,17 @@ void WindowSDL::HandleWindowEvent(SDL_Event& event) {
+       OnPaint(true);
+       break;
+     case SDL_EVENT_WINDOW_MINIMIZED:
++#if REX_PLATFORM_ANDROID
++      // Android destroys the ANativeWindow on pause/background; detach Vulkan before it dies.
++      OnSurfaceChanged(false);
++#endif
+       OnMinimized(destruction_receiver);
+       break;
+     case SDL_EVENT_WINDOW_RESTORED:
++#if REX_PLATFORM_ANDROID
++      // Reattach the presenter to the newly created ANativeWindow on resume.
++      OnSurfaceChanged(true);
++#endif
+       OnRestored(destruction_receiver);
+       break;
+     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
 diff --git a/src/ui/windowed_app_context_sdl.cpp b/src/ui/windowed_app_context_sdl.cpp
 index b0fbbe8..0b399e4 100644
 --- a/src/ui/windowed_app_context_sdl.cpp

@@ -125,11 +125,38 @@ index fe2f16f..9def9db 100644
    X_RESULT GetCapabilities(uint32_t u,uint32_t f,X_INPUT_CAPABILITIES* c)override{return pad_.GetCapabilities(u,f,c);}
    X_RESULT SetState(uint32_t u,X_INPUT_VIBRATION* v)override{return pad_.SetState(u,v);}
    X_RESULT GetKeystroke(uint32_t u,uint32_t f,X_INPUT_KEYSTROKE* k)override{return pad_.GetKeystroke(u,f,k);}
+diff --git a/src/graphics_api.h b/src/graphics_api.h
+index 9ecfedd..51d166b 100644
+--- a/src/graphics_api.h
++++ b/src/graphics_api.h
+@@ -140,7 +140,8 @@ inline bool RegisterGpuPluginCvars() {
+   wchar_t exe[MAX_PATH] = {};
+   if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return false;
+   const auto plugin = std::filesystem::path(exe).parent_path() / "librexgpu-xenos.so";
+-  return dlopen(plugin.c_str(), RTLD_NOW | RTLD_GLOBAL) != nullptr;
++  if (dlopen(plugin.c_str(), RTLD_NOW | RTLD_GLOBAL) != nullptr) return true;
++  return dlopen("librexgpu-xenos.so", RTLD_NOW | RTLD_GLOBAL) != nullptr;
+ #else
+   wchar_t exe[MAX_PATH] = {};
+   const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..065d3b8 100644
+index 5b856b6..0769047 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
-@@ -3638,7 +3638,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
+@@ -2567,6 +2567,12 @@ bool ensure_device() {
+       kDepthFormat = RenderFormat::D32_FLOAT_S8_UINT;
+       REXKRNL_INFO("ORNATIVE no D24S8 depth target on this Vulkan device: D32_FLOAT_S8 instead");
+     }
++    VkPhysicalDeviceFeatures vk_feats{};
++    vkGetPhysicalDeviceFeatures(static_cast<VulkanDevice*>(g.device.get())->physicalDevice, &vk_feats);
++    if (!vk_feats.textureCompressionBC && REXCVAR_GET(gpu_native_bc_textures)) {
++      rex::cvar::SetFlagByName("gpu_native_bc_textures", "false");
++      REXKRNL_INFO("ORNATIVE no textureCompressionBC on this Vulkan device: decoding DXT textures to RGBA");
++    }
+   } else {
+ #if !OUTRUN_D3D12
+     return fail("the SDK presenter is not Vulkan");
+@@ -3638,7 +3644,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
  // Linux: the key's name in a bold face from the system fonts, with stb_truetype
  // (as GDI's DrawText does on Windows: em height, centred, grey anti-aliasing).
  std::vector<uint8_t> load_key_font() {
