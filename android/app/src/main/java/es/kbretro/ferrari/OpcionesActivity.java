@@ -107,6 +107,8 @@ public final class OpcionesActivity extends Activity {
                 }
                 toml("Escala de resolución", "resolution_scale", new String[] { "1x", "2x", "3x" },
                         new String[] { "1", "2", "3" });
+                toml("Relación de aspecto", "outrun_aspect_ratio", new String[] { "16:9", "4:3" },
+                        new String[] { "0", "1" });
                 toml("Sincronización vertical", "vsync", new String[] { "No", "Sí" }, new String[] { "false", "true" });
                 toml("Contador de FPS", "show_fps", new String[] { "No", "Sí" }, new String[] { "false", "true" });
                 toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
@@ -215,6 +217,7 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case 1:
                     Ajustes.poner(this, "resolution_scale", "1");
+                    Ajustes.poner(this, "outrun_aspect_ratio", "0");
                     Ajustes.poner(this, "vsync", "true");
                     Ajustes.poner(this, "show_fps", "false");
                     Ajustes.poner(this, "outrun_hud", "0");
