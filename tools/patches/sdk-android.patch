@@ -76,6 +76,22 @@ index 64e70a7..2a32af7 100644
  #elif REX_PLATFORM_LINUX
    ucontext_t context_{};
    std::vector<uint8_t> stack_;
+diff --git a/include/rex/ui/presenter.h b/include/rex/ui/presenter.h
+index 7efb4be..1bc0ddf 100644
+--- a/include/rex/ui/presenter.h
++++ b/include/rex/ui/presenter.h
+@@ -1055,6 +1055,11 @@ class Presenter {
+   std::condition_variable dxgi_ui_tick_signal_condition_;
+ 
+   std::thread dxgi_ui_tick_thread_;
++#elif REX_PLATFORM_ANDROID
++  std::mutex android_ui_tick_mutex_;
++  std::condition_variable android_ui_tick_cv_;
++  bool android_ui_tick_force_ = false;
++  std::chrono::steady_clock::time_point android_ui_last_paint_{};
+ #endif  // XE_PLATFORM
+ };
+ 
 diff --git a/include/rex/ui/surface_android.h b/include/rex/ui/surface_android.h
 new file mode 100644
 index 0000000..ce4bf56
@@ -535,6 +551,41 @@ index a644dd5..3a400fd 100644
      find_package(PkgConfig REQUIRED)
      pkg_check_modules(X11_XCB REQUIRED x11-xcb)
      # Required, not optional: vulkan/api.h pulls in <wayland-client.h> on every
+diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
+index d890a22..04bf9f8 100644
+--- a/src/ui/presenter.cpp
++++ b/src/ui/presenter.cpp
+@@ -1663,6 +1663,17 @@ void Presenter::WaitForUITickFromUIThread() {
+     }
+     dxgi_ui_tick_signal_condition_.wait(dxgi_ui_tick_lock);
+   }
++#elif REX_PLATFORM_ANDROID
++  if (!AreUITicksNeededFromUIThread()) {
++    return;
++  }
++  const auto deadline = android_ui_last_paint_ + std::chrono::microseconds(16667);
++  std::unique_lock<std::mutex> lock(android_ui_tick_mutex_);
++  if (!android_ui_tick_force_) {
++    android_ui_tick_cv_.wait_until(lock, deadline, [this] { return android_ui_tick_force_; });
++  }
++  android_ui_tick_force_ = false;
++  android_ui_last_paint_ = std::chrono::steady_clock::now();
+ #endif  // XE_PLATFORM
+ }
+ 
+@@ -1670,6 +1681,12 @@ void Presenter::ForceUIThreadPaintTick() {
+ #if REX_PLATFORM_WIN32
+   std::scoped_lock<std::mutex> dxgi_ui_tick_lock(dxgi_ui_tick_mutex_);
+   dxgi_ui_tick_force_requested_ = true;
++#elif REX_PLATFORM_ANDROID
++  {
++    std::scoped_lock<std::mutex> lock(android_ui_tick_mutex_);
++    android_ui_tick_force_ = true;
++  }
++  android_ui_tick_cv_.notify_one();
+ #endif  // XE_PLATFORM
+ }
+ 
 diff --git a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
 index aee54fc..13a5159 100644
 --- a/src/ui/rex_app.cpp
