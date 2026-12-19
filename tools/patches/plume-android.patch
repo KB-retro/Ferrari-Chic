@@ -1,8 +1,17 @@
 diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
-index a0bdb81..15c7b4a 100644
+index a0bdb81..a140bd0 100644
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
-@@ -3867,16 +3867,17 @@ namespace plume {
+@@ -91,6 +91,8 @@ namespace plume {
+         VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
+         VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME,
+         VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME,
++        VK_KHR_SPIRV_1_4_EXTENSION_NAME,
++        VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME,
+         VK_KHR_PRESENT_ID_EXTENSION_NAME,
+         VK_KHR_PRESENT_WAIT_EXTENSION_NAME,
+         VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME,
+@@ -3867,16 +3869,17 @@ namespace plume {
          vkGetPhysicalDeviceProperties(physicalDevice, &physicalDeviceProperties);
  
          // Check for supported features.
@@ -22,7 +31,7 @@ index a0bdb81..15c7b4a 100644
          if (scalarBlockLayoutFound) {
              layoutFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
              layoutFeatures.pNext = featuresChain;
-@@ -3905,7 +3906,7 @@ namespace plume {
+@@ -3905,7 +3908,7 @@ namespace plume {
          }
  
          VkPhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeatures = {};

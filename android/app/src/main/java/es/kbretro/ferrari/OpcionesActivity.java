@@ -92,8 +92,6 @@ public final class OpcionesActivity extends Activity {
                 break;
             case 1:
                 if (Ajustes.hayPlume(c)) {
-                    fila("Renderizador", new String[] { "Plume (nativo, recomendado)", "Clásico (Xenos emulado)" },
-                            pref("renderizador", 0));
                     toml("Antialiasing (MSAA)", "gpu_native_msaa", new String[] { "No", "2x", "4x", "8x" },
                             new String[] { "1", "2", "4", "8" });
                     toml("Filtro de texturas", "gpu_native_texture_filtering",
@@ -131,9 +129,9 @@ public final class OpcionesActivity extends Activity {
                 toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
                         new String[] { "0", "1", "2", "3" });
                 nota(Ajustes.hayPlume(c)
-                        ? "Plume es el renderizador del port de PC: HUD HD, MSAA, FSR y la imagen fiel al original. "
+                        ? "Renderizador nativo Plume siempre activo: HUD HD, MSAA, FSR y la imagen fiel al original. "
                           + "La primera carrera traduce los shaders y puede dar tirones; luego quedan guardados."
-                        : "Este APK solo trae el renderizador clásico (Xenos emulado). 2x y 3x piden una GPU de gama alta.");
+                        : "Este APK no incluye los recursos de Plume.");
                 restablecer();
                 break;
             case 2:

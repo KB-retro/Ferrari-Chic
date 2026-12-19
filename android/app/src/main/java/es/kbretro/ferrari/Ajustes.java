@@ -43,10 +43,11 @@ final class Ajustes {
             }
             // Valores iniciales pensados para GPU móvil (Mali/Adreno).
             poner(c, "gpu_native_msaa", "1");
+            poner(c, "gpu_native_texture_filtering", "0");
             poner(c, "occlusion_query_enable", "false");
         }
-        // Renderizador: Plume (el nativo del port de PC) si este APK lo trae, o el clásico.
-        boolean plume = hayPlume(c) && prefs(c).getInt("renderizador", 0) == 0;
+        // Renderizador: usar siempre Plume (el nativo del port de PC) cuando el APK lo trae.
+        boolean plume = hayPlume(c);
         if (plume) copiarNativo(c);
         poner(c, "gpu_native", plume ? "true" : "false");
         poner(c, "gpu", "\"vulkan\"");
