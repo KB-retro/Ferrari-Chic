@@ -223,10 +223,46 @@ index 9ecfedd..4c8a89a 100644
    wchar_t exe[MAX_PATH] = {};
    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..0769047 100644
+index 5b856b6..7dcee9f 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
-@@ -2567,6 +2567,12 @@ bool ensure_device() {
+@@ -169,8 +169,15 @@ REXCVAR_DEFINE_BOOL(gpu_native_log_creation, false, "GPU",
+                     "Native renderer test: log every pipeline and texture created");
+ REXCVAR_DEFINE_BOOL(gpu_native_bc_textures, true, "GPU",
+                     "Native renderer: keep DXT textures compressed (BC1-3) with the game's own mips");
++#if defined(__ANDROID__)
++REXCVAR_DEFINE_BOOL(gpu_native_depth_copy, false, "GPU",
++                    "Native renderer: copy the scene depth for depth resolves (off: the last clear value)");
++#else
+ REXCVAR_DEFINE_BOOL(gpu_native_depth_copy, true, "GPU",
+                     "Native renderer: copy the scene depth for depth resolves (off: the last clear value)");
++#endif
++REXCVAR_DEFINE_INT32(gpu_native_scale_pct, 100, "GPU",
++                     "Native renderer: scene resolution percentage when resolution_scale=1 (50, 75, 100)");
+ REXCVAR_DEFINE_BOOL(gpu_native_skip_resolves, false, "GPU",
+                     "Native renderer test: ignore resolves (wrong picture; for timing only)");
+ REXCVAR_DEFINE_INT32(gpu_native_profile_frame, 0, "GPU",
+@@ -474,7 +481,9 @@ bool pipeline_ok(const RenderPipeline* p) {
+   return static_cast<const VulkanGraphicsPipeline*>(p)->vk != VK_NULL_HANDLE;
+ #endif
+ }
+-uint32_t g_scene_scale = 1, g_scene_w = kGuestW, g_scene_h = kGuestH;
++uint32_t g_scene_scale = 1, g_scene_scale_pct = 100, g_scene_w = kGuestW, g_scene_h = kGuestH;
++inline uint32_t ScalePx(uint32_t px) { return px ? std::max(1u, (px * g_scene_scale_pct + 50u) / 100u) : 0u; }
++inline float ScaleF() { return float(g_scene_scale_pct) / 100.0f; }
+ // gpu_native_hide_left_edge: guest pixel columns at x = 0 the menus draw red.
+ constexpr uint32_t kHiddenEdgeColumns = 2;
+ constexpr RenderFormat kSceneFormat = RenderFormat::B8G8R8A8_UNORM;
+@@ -2467,7 +2476,7 @@ bool record_vk_readback(RenderCommandList* l, RenderTexture* src, uint32_t k) {
+   // With gpu_native_hide_left_edge, columns [s, 2s) also go to [0, s)
+   // (s = the hidden columns at this render scale): two regions that write
+   // different bytes.
+-  const uint32_t s = REXCVAR_GET(gpu_native_hide_left_edge) ? kHiddenEdgeColumns * g_scene_scale : 0;
++  const uint32_t s = REXCVAR_GET(gpu_native_hide_left_edge) ? ScalePx(kHiddenEdgeColumns) : 0;
+   VkBufferImageCopy regions[2]{};
+   for (VkBufferImageCopy& r : regions) {
+     r.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+@@ -2567,6 +2576,12 @@ bool ensure_device() {
        kDepthFormat = RenderFormat::D32_FLOAT_S8_UINT;
        REXKRNL_INFO("ORNATIVE no D24S8 depth target on this Vulkan device: D32_FLOAT_S8 instead");
      }
@@ -239,7 +275,42 @@ index 5b856b6..0769047 100644
    } else {
  #if !OUTRUN_D3D12
      return fail("the SDK presenter is not Vulkan");
-@@ -3638,7 +3644,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
+@@ -2599,6 +2614,8 @@ bool ensure_device() {
+                  : REXCVAR_GET(gpu_native_vk_deferred_present) ? "deferred present at Swap (game thread)"
+                                                               : "waited for, copied and presented at Swap (game thread)");
+   g_scene_scale = uint32_t(std::clamp(outrun::ActiveRenderScale(), 1, 3));
++  const int pct = REXCVAR_GET(gpu_native_scale_pct);
++  g_scene_scale_pct = g_scene_scale > 1 ? g_scene_scale * 100u : uint32_t(std::clamp(pct, 50, 300));
+   {
+     // The game's own frame size, not the video mode's. 0x820EC590 asks XGetVideoMode and
+     // looks the display size up in its mode table at 0x82596CA0 (19 entries of 264 bytes:
+@@ -2616,10 +2633,10 @@ bool ensure_device() {
+     }
+     // The table holds 640x480, 640x576, 720x480, 1024x768 and 1280x720 only, so any
+     // other video mode (1920x1080, 2560x1440, 3840x2160...) draws 1280x720.
+-    g_scene_w = kGuestW * g_scene_scale;
+-    g_scene_h = kGuestH * g_scene_scale;
+-    REXKRNL_INFO("ORNATIVE scene {}x{} (game frame {}x{}, video mode {}x{}, render scale {}x)", g_scene_w, g_scene_h,
+-                 kGuestW, kGuestH, vw, vh, g_scene_scale);
++    g_scene_w = ScalePx(kGuestW);
++    g_scene_h = ScalePx(kGuestH);
++    REXKRNL_INFO("ORNATIVE scene {}x{} (game frame {}x{}, video mode {}x{}, render scale {}%)", g_scene_w, g_scene_h,
++                 kGuestW, kGuestH, vw, vh, g_scene_scale_pct);
+   }
+   if (!setup_presenter_output()) {
+     g.out = {};
+@@ -2779,8 +2796,8 @@ void set_size_for(uint32_t rt, uint32_t depth, uint32_t& w, uint32_t& h) {
+   const uint32_t d = g32(depth + 36);
+   const uint32_t sw = ((d >> 18) & 0x3FFF) + 1, sh = ((d >> 3) & 0x7FFF) + 1;
+   if (sw > 4096 || sh > 4096) return;
+-  w = std::max(w, sw * g_scene_scale);
+-  h = std::max(h, sh * g_scene_scale);
++  w = std::max(w, ScalePx(sw));
++  h = std::max(h, ScalePx(sh));
+ }
+ 
+ // A colour and depth target set of this size and sample count, made the bound
+@@ -3638,7 +3655,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
  // Linux: the key's name in a bold face from the system fonts, with stb_truetype
  // (as GDI's DrawText does on Windows: em height, centred, grey anti-aliasing).
  std::vector<uint8_t> load_key_font() {
@@ -249,6 +320,94 @@ index 5b856b6..0769047 100644
                             "/usr/share/fonts/TTF/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                             "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+@@ -5191,7 +5209,7 @@ void set_common_state(uint32_t dev) {
+   if (f[2] <= 0 || f[3] <= 0 || (g32(dev + 10572) & 0x3F) == 0) {
+     f[0] = f[1] = 0; f[2] = float(kGuestW); f[3] = float(kGuestH); f[4] = 0; f[5] = 1;
+   }
+-  for (int i = 0; i < 4; ++i) f[i] *= float(g_scene_scale);  // guest pixels -> scene pixels
++  for (int i = 0; i < 4; ++i) f[i] *= ScaleF();  // guest pixels -> scene pixels
+   // Perfect Dark sets an inverted depth range (MinZ 1, MaxZ 0: reversed depth,
+   // cleared to 0 and tested GREATER_EQUAL); GoldenEye's "MaxZ 1 if not above
+   // MinZ" flattened all its depth to 1. Kept as given, within [0, 1].
+@@ -5206,8 +5224,9 @@ void set_common_state(uint32_t dev) {
+     const uint32_t tl = g32(dev + kDevWindowScissorTL), br = g32(dev + kDevWindowScissorBR);
+     const int32_t l = tl & 0x7FFF, t = (tl >> 16) & 0x7FFF, r = br & 0x7FFF, b = (br >> 16) & 0x7FFF;
+     if (r > l && b > t) {
+-      const int32_t k = int32_t(g_scene_scale), w = int32_t(tw), h = int32_t(th);
+-      scissor = RenderRect(std::min(l * k, w), std::min(t * k, h), std::min(r * k, w), std::min(b * k, h));
++      const int32_t w = int32_t(tw), h = int32_t(th);
++      scissor = RenderRect(std::min(int32_t(ScalePx(uint32_t(l))), w), std::min(int32_t(ScalePx(uint32_t(t))), h),
++                           std::min(int32_t(ScalePx(uint32_t(r))), w), std::min(int32_t(ScalePx(uint32_t(b))), h));
+     }
+     g.cmd->setScissors(&scissor, 1);
+   }
+@@ -5529,7 +5548,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
+   d.cullMode = culled == 0 ? RenderCullMode::NONE
+                : (culled == 1) != ccw_front ? RenderCullMode::FRONT : RenderCullMode::BACK;
+   d.depthBias = r.depth_bias;
+-  d.slopeScaledDepthBias = r.slope_bias * float(g_scene_scale);  // (pixels are smaller at a higher Render Scale)
++  d.slopeScaledDepthBias = r.slope_bias * ScaleF();  // (pixels are smaller at a higher Render Scale)
+   d.renderTargetCount = 1;
+   d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
+   d.inputSlots = &slot;
+@@ -8799,8 +8818,8 @@ void native_depth_resolve(uint32_t dest) {
+   // The destination texture's own size (fetch dword 2 at +36), within the
+   // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
+   const uint32_t d2 = g32(dest + 36);
+-  const uint32_t tw = std::min(g.scene_tw, ((d2 & 0x1FFF) + 1) * g_scene_scale);
+-  const uint32_t th = std::min(g.scene_th, (((d2 >> 13) & 0x1FFF) + 1) * g_scene_scale);
++  const uint32_t tw = std::min(g.scene_tw, ScalePx((d2 & 0x1FFF) + 1));
++  const uint32_t th = std::min(g.scene_th, ScalePx(((d2 >> 13) & 0x1FFF) + 1));
+   if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
+     return;  // already holds this depth
+   if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
+@@ -9106,21 +9125,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+   // full-size 2D destination is the whole target (predicated tiles: the first
+   // resolve). A cube map is that size per face.
+   const uint32_t d2 = g32(dest + 36);
+-  const uint32_t dw = std::min(g_scene_w, ((d2 & 0x1FFF) + 1) * g_scene_scale);
+-  const uint32_t dh = std::min(g_scene_h, (((d2 >> 13) & 0x1FFF) + 1) * g_scene_scale);
++  const uint32_t dw = std::min(g_scene_w, ScalePx((d2 & 0x1FFF) + 1));
++  const uint32_t dh = std::min(g_scene_h, ScalePx(((d2 >> 13) & 0x1FFF) + 1));
+   const bool full = !cube && dw == g_scene_w && dh == g_scene_h;
+   uint32_t sx = 0, sy = 0, w = dw, h = dh, dx = 0, dy = 0;
+   if (!full) {
+     if (dest_point) {
+-      dx = std::min(uint32_t(std::max(0, int32_t(g32(dest_point)))) * g_scene_scale, dw - 1);
+-      dy = std::min(uint32_t(std::max(0, int32_t(g32(dest_point + 4)))) * g_scene_scale, dh - 1);
++      dx = std::min(ScalePx(uint32_t(std::max(0, int32_t(g32(dest_point))))), dw - 1);
++      dy = std::min(ScalePx(uint32_t(std::max(0, int32_t(g32(dest_point + 4))))), dh - 1);
+     }
+     if (src_rect) {
+       const int32_t x1 = int32_t(g32(src_rect)), y1 = int32_t(g32(src_rect + 4));
+       const int32_t x2 = int32_t(g32(src_rect + 8)), y2 = int32_t(g32(src_rect + 12));
+-      sx = uint32_t(std::max(0, x1)) * g_scene_scale;
+-      sy = uint32_t(std::max(0, y1)) * g_scene_scale;
+-      if (x2 > x1 && y2 > y1) { w = uint32_t(x2 - x1) * g_scene_scale; h = uint32_t(y2 - y1) * g_scene_scale; }
++      sx = ScalePx(uint32_t(std::max(0, x1)));
++      sy = ScalePx(uint32_t(std::max(0, y1)));
++      if (x2 > x1 && y2 > y1) { w = ScalePx(uint32_t(x2 - x1)); h = ScalePx(uint32_t(y2 - y1)); }
+     }
+     w = std::min(w, dw - dx);
+     h = std::min(h, dh - dy);
+@@ -9224,7 +9243,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+   bind_target();
+   prof_mark(fmt::format("resolve {:08X}", dest));
+   // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
+-  if (REXCVAR_GET(gpu_native_query_test) == 16 && dw == 640 * g_scene_scale && dh == 360 * g_scene_scale)
++  if (REXCVAR_GET(gpu_native_query_test) == 16 && dw == ScalePx(640) && dh == ScalePx(360))
+     if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
+       std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
+ }
+@@ -9406,7 +9425,7 @@ void query_begin(uint32_t object) {
+   // Host samples -> the 360's: the guest surface's own sample count
+   // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
+   // sun is tested in 1x) at 1280x720 guest pixels.
+-  const float host = (g.bound_scene ? float(uint32_t(g.scene_msaa.sampleCount)) : 1.0f) * float(g_scene_scale * g_scene_scale);
++  const float host = (g.bound_scene ? float(uint32_t(g.scene_msaa.sampleCount)) : 1.0f) * (ScaleF() * ScaleF());
+   const uint32_t surface = g.guest_rt ? g.guest_rt : g.guest_depth;
+   const float guest = surface ? float(1u << ((g32(surface + 24) >> 16) & 3)) : 1.0f;
+   g_occ.factor[q] = guest / host;
 diff --git a/src/portable_app.h b/src/portable_app.h
 index 2b089ef..6d936ea 100644
 --- a/src/portable_app.h

@@ -41,6 +41,9 @@ final class Ajustes {
             try (InputStream in = c.getAssets().open("outrun.toml")) {
                 Files.copy(in, f.toPath());
             }
+            // Valores iniciales pensados para GPU móvil (Mali/Adreno).
+            poner(c, "gpu_native_msaa", "1");
+            poner(c, "occlusion_query_enable", "false");
         }
         // Renderizador: Plume (el nativo del port de PC) si este APK lo trae, o el clásico.
         boolean plume = hayPlume(c) && prefs(c).getInt("renderizador", 0) == 0;
