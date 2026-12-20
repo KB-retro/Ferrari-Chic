@@ -69,21 +69,18 @@ final class Estilo {
         return b;
     }
 
-    /** Selección con mando: halo cian y borde brillante encima de la vista. */
+    /** Selección con mando: borde brillante cian encima de la vista. */
     static void foco(View v, float radio) {
         Context c = v.getContext();
         v.setFocusable(true);
         v.setDefaultFocusHighlightEnabled(false);
-        GradientDrawable halo = new GradientDrawable();
-        halo.setCornerRadius(dp(c, radio + 3));
-        halo.setStroke(dp(c, 6), Color.argb(90, 64, 220, 255));
-        GradientDrawable borde = new GradientDrawable();
+        final GradientDrawable borde = new GradientDrawable();
+        borde.setColor(Color.TRANSPARENT);
         borde.setCornerRadius(dp(c, radio));
         borde.setStroke(dp(c, 2.5f), CIAN);
-        final LayerDrawable marco = new LayerDrawable(new android.graphics.drawable.Drawable[] { halo, borde });
         v.setOnFocusChangeListener((view, tiene) -> {
-            view.setForeground(tiene ? marco : null);
-            view.animate().scaleX(tiene ? 1.04f : 1f).scaleY(tiene ? 1.04f : 1f).setDuration(110).start();
+            view.setForeground(tiene ? borde : null);
+            view.animate().scaleX(tiene ? 1.02f : 1f).scaleY(tiene ? 1.02f : 1f).setDuration(110).start();
         });
     }
 
@@ -106,6 +103,7 @@ final class Estilo {
     /** Pantalla completa, sin barras del sistema. */
     static void pantallaCompleta(android.app.Activity a) {
         android.view.Window w = a.getWindow();
+        w.getDecorView().setDefaultFocusHighlightEnabled(false);
         w.setDecorFitsSystemWindows(false);
         android.view.WindowInsetsController c = w.getInsetsController();
         if (c != null) {
