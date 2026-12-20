@@ -242,7 +242,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..552d187 100644
+index 5b856b6..a0af4c0 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -154,23 +154,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
@@ -623,10 +623,11 @@ index 5b856b6..552d187 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6162,28 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6162,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
++  bool hud_race_edge = false;
 +  if (ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0]) {
 +    uint32_t f[6];
 +    for (int i = 0; i < 6; ++i) f[i] = g32(g_textures[0] + 28 + i * 4);
@@ -637,9 +638,12 @@ index 5b856b6..552d187 100644
 +      if (ch == 0x1EF05844465FA269ull || ch == 0x97FFAFBB9F525669ull) {
 +        g_last_race_hud_frame = g.frames;
 +      }
-+      if (hud::mode() == 3 && g_last_race_hud_frame > 0 && g.frames - g_last_race_hud_frame <= 2) {
++      const bool in_race_hud = g_last_race_hud_frame > 0 && g.frames - g_last_race_hud_frame <= 2;
++      if (hud::mode() == 3 && in_race_hud) {
 +        return;
 +      }
++      hud_race_edge = in_race_hud && !sources.empty() && sources[0].stride == 28 && !els.empty() &&
++                      els[0].usage == 0 && hfmts[0].size >= 8;
 +      if (it->second.texture && it->second.hud_mode < 0 && !hud::find(ch)) {
 +        const uint32_t w = (f[2] & 0x1FFF) + 1, h = ((f[2] >> 13) & 0x1FFF) + 1;
 +        if (hud::scale_for(w, h) >= 2) {
@@ -652,7 +656,35 @@ index 5b856b6..552d187 100644
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -8799,8 +8916,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -6117,7 +6238,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+              (uint64_t(el.usage) << 8 | el.index | uint64_t(uint8_t(el.exp)) << 16 | uint64_t(el.swizzle) << 24) *
+                  0xC2B2AE3D27D4EB4Full;
+   layout ^= (uint64_t(lo) << 32 | vcount) * 0x9E3779B97F4A7C15ull;
+-  Native::VertexCacheEntry* entry = up_data || rects ? nullptr : &g.vertex_cache[layout];
++  Native::VertexCacheEntry* entry = up_data || rects || hud_race_edge ? nullptr : &g.vertex_cache[layout];
+   uint64_t content = 0;
+   const double t_h = prof_ms();
+   const bool hashed = !entry || hash_sources_seh(sources.data(), sources.size(), uint32_t(lo), vcount, &content);
+@@ -6145,6 +6266,18 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+     ++g.skipped; ++g.skip_reason[4];
+     return;
+   }
++  if (hud_race_edge && !hit) {
++    uint8_t* vbase = g.upload_ptr + voff + hoffsets[0];
++    for (uint32_t i = 0; i < vcount; ++i) {
++      float xy[2];
++      std::memcpy(xy, vbase + uint64_t(i) * host_stride, 8);
++      if (xy[0] >= -100.0f && xy[0] <= 1380.0f && xy[1] >= -100.0f && xy[1] <= 820.0f) {
++        xy[0] = std::clamp((xy[0] - 640.0f) * 1.075f + 640.0f, 4.0f, 1276.0f);
++        xy[1] = std::clamp((xy[1] - 360.0f) * 1.075f + 360.0f, 4.0f, 716.0f);
++        std::memcpy(vbase + uint64_t(i) * host_stride, xy, 8);
++      }
++    }
++  }
+   size_t rect_pos = els.size();  // the position element (for the right-angle corner)
+   for (size_t e = 0; e < els.size(); ++e)
+     if (els[e].usage == 0 && hfmts[e].kind != HostKind::kRaw && hfmts[e].size >= 8 && rect_pos == els.size()) rect_pos = e;
+@@ -8799,8 +8932,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -663,7 +695,7 @@ index 5b856b6..552d187 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -9106,21 +9223,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9239,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -692,7 +724,7 @@ index 5b856b6..552d187 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9224,7 +9341,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9357,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -701,7 +733,7 @@ index 5b856b6..552d187 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9498,8 @@ void close_open_query() {
+@@ -9381,6 +9514,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -710,7 +742,7 @@ index 5b856b6..552d187 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9525,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9541,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.
