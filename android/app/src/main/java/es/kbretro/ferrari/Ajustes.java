@@ -33,6 +33,7 @@ final class Ajustes {
     }
 
     static File toml(Context c) { return new File(carpeta(c), "outrun.toml"); }
+    static File pcSettings(Context c) { return new File(carpeta(c), "pc-settings.toml"); }
 
     /** Crea outrun.toml desde la plantilla del port de PC y fija lo que Android necesita. */
     static void prepararToml(Context c) throws IOException {
@@ -55,6 +56,8 @@ final class Ajustes {
 
     /** Ajustes visuales y de rendimiento recomendados según el SoC (SD 8 Gen 2 vs Dimensity 8300 / SD 865 / otros). */
     static void aplicarPerfilRecomendado(Context c) {
+        File pc = pcSettings(c);
+        if (pc.isFile()) pc.delete();
         String soc = "";
         if (android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.SOC_MODEL != null) {
             soc = android.os.Build.SOC_MODEL.toUpperCase(java.util.Locale.ROOT);
@@ -121,9 +124,10 @@ final class Ajustes {
         }
     }
 
-    static String leer(Context c, String clave, String porDefecto) {
+    private static String leerEn(File f, String clave) {
+        if (!f.isFile()) return null;
         try {
-            for (String l : Files.readAllLines(toml(c).toPath(), StandardCharsets.UTF_8)) {
+            for (String l : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
                 String t = l.trim();
                 if (t.startsWith("#")) continue;
                 int i = t.indexOf('=');
@@ -136,30 +140,45 @@ final class Ajustes {
             }
         } catch (IOException ignored) {
         }
-        return porDefecto;
+        return null;
+    }
+
+    static String leer(Context c, String clave, String porDefecto) {
+        String v = leerEn(pcSettings(c), clave);
+        if (v != null) return v;
+        v = leerEn(toml(c), clave);
+        return v != null ? v : porDefecto;
+    }
+
+    private static void ponerEn(File f, String clave, String valor, boolean crearSiFalta) throws IOException {
+        List<String> lineas = f.isFile() ? new ArrayList<>(Files.readAllLines(f.toPath(), StandardCharsets.UTF_8))
+                : new ArrayList<>();
+        boolean hecho = false;
+        for (int n = 0; n < lineas.size(); n++) {
+            String t = lineas.get(n).trim();
+            if (t.startsWith("#")) continue;
+            int i = t.indexOf('=');
+            if (i > 0 && t.substring(0, i).trim().equals(clave)) {
+                lineas.set(n, clave + " = " + valor);
+                hecho = true;
+                break;
+            }
+        }
+        if (!hecho) {
+            if (!crearSiFalta) return;
+            lineas.add(clave + " = " + valor);
+        }
+        File tmp = new File(f.getPath() + ".tmp");
+        Files.write(tmp.toPath(), lineas, StandardCharsets.UTF_8);
+        if (!tmp.renameTo(f)) throw new IOException("rename");
     }
 
     /** valor tal cual va en TOML: true, 2, "texto". */
     static void poner(Context c, String clave, String valor) {
-        File f = toml(c);
         try {
-            List<String> lineas = f.isFile() ? new ArrayList<>(Files.readAllLines(f.toPath(), StandardCharsets.UTF_8))
-                    : new ArrayList<>();
-            boolean hecho = false;
-            for (int n = 0; n < lineas.size(); n++) {
-                String t = lineas.get(n).trim();
-                if (t.startsWith("#")) continue;
-                int i = t.indexOf('=');
-                if (i > 0 && t.substring(0, i).trim().equals(clave)) {
-                    lineas.set(n, clave + " = " + valor);
-                    hecho = true;
-                    break;
-                }
-            }
-            if (!hecho) lineas.add(clave + " = " + valor);
-            File tmp = new File(f.getPath() + ".tmp");
-            Files.write(tmp.toPath(), lineas, StandardCharsets.UTF_8);
-            if (!tmp.renameTo(f)) throw new IOException("rename");
+            ponerEn(toml(c), clave, valor, true);
+            File pc = pcSettings(c);
+            if (pc.isFile()) ponerEn(pc, clave, valor, false);
         } catch (IOException e) {
             android.util.Log.w("Ferrari", "No se pudo guardar " + clave, e);
         }

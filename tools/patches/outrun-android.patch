@@ -795,7 +795,7 @@ index 14763ec..481ff51 100644
      result->Release();
      return SUCCEEDED(status) && !dxil.empty();
 diff --git a/src/pc_menu.cpp b/src/pc_menu.cpp
-index 48f7104..b77a604 100644
+index 48f7104..838bc97 100644
 --- a/src/pc_menu.cpp
 +++ b/src/pc_menu.cpp
 @@ -44,6 +44,20 @@ bool leaderboardInstalled = false;
@@ -827,6 +827,77 @@ index 48f7104..b77a604 100644
  };
  std::array<uint32_t,std::size(kFrontendTexts)> frontendTextAddresses{};
  uint32_t keyboardStartText=0;
+@@ -71,6 +86,15 @@ std::array<uint32_t, std::size(kTexts)> textAddresses{};
+ // Original localized IDs shared by menu tabs, headings and match-type labels.
+ // Keep these separate from the port-owned PC Settings IDs.
+ constexpr Text kLanTexts[] = {
++#if defined(__ANDROID__)
++    {outrun::multiplayer::kTitleId, "Opciones multijugador"},
++    {outrun::multiplayer::kDescriptionId, "Nombre de jugador, dirección\nlocal y mostrar ping."},
++    {0xC8CC09A1, "Partida LAN"}, {0xDD0432BD, "Partida LAN"},
++    {0x6B436510, "Partida LAN"}, {0x7AA20A23, "Partida LAN"},
++    {0x4FACF622, "Crear partida LAN"}, {0xA92CB7CB, "Crear partida LAN"},
++    {0x0D047EB4, "Juega a OutRun en red local\no redes LAN virtuales."},
++    {0xC13E7C11, "Juega a OutRun en red local\no redes LAN virtuales."},
++#else
+     {outrun::multiplayer::kTitleId, "Multiplayer Options"},
+     {outrun::multiplayer::kDescriptionId, "Player name, local address\nand ping display."},
+     {0xC8CC09A1, "LAN Match"}, {0xDD0432BD, "LAN Match"},
+@@ -78,6 +102,7 @@ constexpr Text kLanTexts[] = {
+     {0x4FACF622, "Host LAN Match"}, {0xA92CB7CB, "Host LAN Match"},
+     {0x0D047EB4, "Play OutRun via LAN or\nvirtual LAN networks."},
+     {0xC13E7C11, "Play OutRun via LAN or\nvirtual LAN networks."},
++#endif
+ };
+ std::array<uint32_t, std::size(kLanTexts)> lanTextAddresses{};
+ bool installed = false;
+diff --git a/src/pc_menu_patch.h b/src/pc_menu_patch.h
+index 5037081..bcc1aaa 100644
+--- a/src/pc_menu_patch.h
++++ b/src/pc_menu_patch.h
+@@ -19,6 +19,34 @@ inline constexpr uint32_t kSetupText = 0xFE50431A, kSetupDescription = 0xFE50431
+ struct Text { uint32_t id; std::string_view value; };
+ // Port-owned IDs, checked against the original English text table by the research test.
+ inline constexpr Text kTexts[] = {
++#if defined(__ANDROID__)
++    {0xFE504300, "Modo de pantalla"}, {0xFE504301, "Ventana"},
++    {0xFE504302, "Pantalla completa"}, {0xFE504303, "Escala de resolución (reiniciar)"},
++    {0xFE504304, "1x"}, {0xFE504305, "2x"},
++    {0xFE504306, "3x"}, {0xFE504307, "Mostrar FPS"},
++    {0xFE504308, "No"}, {0xFE504309, "Sí"},
++    {0xFE50430A, "Resolución de ventana"}, {0xFE50430B, "1280 x 720"},
++    {0xFE50430C, "1920 x 1080"}, {0xFE50430D, "2560 x 1440"},
++    {0xFE50430E, "3840 x 2160"},
++    {0xFE50430F, "Filtro de imagen"}, {0xFE504310, "Estándar"},
++    {0xFE504311, "Nitidez"}, {0xFE504312, "FSR"},
++    {0xFE504313, "Relación de aspecto (reiniciar)"},
++    {0xFE504314, "16:9"}, {0xFE504315, "4:3"},
++    {0xFE504316, "Gráficos"},
++    {0xFE504317, "Pantalla, resolución, renderizado, filtros y antialiasing."},
++    {0xFE504330, "Filtro de texturas"}, {0xFE504331, "4x"}, {0xFE504332, "8x"}, {0xFE504333, "16x"},
++    {0xFE504334, "Antialiasing"}, {0xFE504335, "Colores vivos"}, {0xFE504336, "Bajo"},
++    {0xFE504337, "Alto"}, {0xFE504338, "Contraste"}, {0xFE504339, "Normal"},
++    {0xFE50433D, "HUD"}, {0xFE50433E, "Original"}, {0xFE50433F, "Nítido"}, {0xFE504340, "HD"},
++    {0xFE504341, "FPS (experimental)"}, {0xFE504343, "60"}, {0xFE504344, "90"}, {0xFE504345, "120"},
++    {0xFE504346, "144"}, {0xFE504347, "165"}, {0xFE504348, "180"}, {0xFE504349, "240"},
++    {0xFE50434A, "Sin límite"}, {0xFE50434B, "Frecuencia de pantalla"},
++    {0xFE50433A, "Nivel de negro"}, {0xFE50433B, "Más oscuro"}, {0xFE50433C, "Muy oscuro"},
++    {kUpdateText, "Buscar actualizaciones"},
++    {kUpdateDescription, "Comprueba si hay una versión más reciente disponible."},
++    {kSetupText, "Lanzador"},
++    {kSetupDescription, "Cierra el juego y vuelve a la configuración del lanzador."},
++#else
+     {0xFE504300, "Display Mode"}, {0xFE504301, "Windowed"},
+     {0xFE504302, "Fullscreen"}, {0xFE504303, "Render Scale (restart)"},
+     {0xFE504304, "1x"}, {0xFE504305, "2x"},
+@@ -46,6 +74,7 @@ inline constexpr Text kTexts[] = {
+     {kUpdateDescription, "See whether a newer version of the PC port is available."},
+     {kSetupText, "Setup"},
+     {kSetupDescription, "Close the game and open the setup screen: game files, save folder, fullscreen and desktop shortcut."},
++#endif
+ };
+ // Help & Options with a fifth card, Graphics, whose native rows are the PC
+ // display settings (Settings keeps the game's own five rows), and a sixth,
 diff --git a/src/portable_app.h b/src/portable_app.h
 index 2b089ef..6d936ea 100644
 --- a/src/portable_app.h

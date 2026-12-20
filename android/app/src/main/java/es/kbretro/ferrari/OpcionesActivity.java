@@ -105,13 +105,15 @@ public final class OpcionesActivity extends Activity {
                 }
                 fila("Escala de resolución", new String[] { "0.5x (rápido)", "0.75x (equilibrado)", "1x", "1.5x (1080p)", "2x", "3x" }, new Valor() {
                     public int leer() {
+                        String s = Ajustes.leer(c, "resolution_scale", "1");
+                        if (s.equals("2")) return 4;
+                        if (s.equals("3")) return 5;
                         String pct = Ajustes.leer(c, "gpu_native_scale_pct", "100");
                         if (pct.equals("50")) return 0;
                         if (pct.equals("75")) return 1;
                         if (pct.equals("150")) return 3;
-                        String s = Ajustes.leer(c, "resolution_scale", "1");
-                        if (s.equals("2") || pct.equals("200")) return 4;
-                        if (s.equals("3") || pct.equals("300")) return 5;
+                        if (pct.equals("200")) return 4;
+                        if (pct.equals("300")) return 5;
                         return 2;
                     }
                     public void poner(int v) {
