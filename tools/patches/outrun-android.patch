@@ -89,6 +89,9 @@ index 1a2850b..af65005 100644
              "${CMAKE_CURRENT_SOURCE_DIR}/native/native_pipelines.bin" "$<TARGET_FILE_DIR:outrun>")
      add_custom_command(TARGET outrun POST_BUILD
          COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/native/hud" "$<TARGET_FILE_DIR:outrun>/hud")
+diff --git a/native/hud/4D23944303D91F91.png b/native/hud/4D23944303D91F91.png
+index cd6e054..40ff511 100644
+Binary files a/native/hud/4D23944303D91F91.png and b/native/hud/4D23944303D91F91.png differ
 diff --git a/src/atomic_file_posix.h b/src/atomic_file_posix.h
 index 912144c..0d45bd1 100644
 --- a/src/atomic_file_posix.h
@@ -752,25 +755,17 @@ index 5b856b6..a0af4c0 100644
    const float guest = surface ? float(1u << ((g32(surface + 24) >> 16) & 3)) : 1.0f;
    g_occ.factor[q] = guest / host;
 diff --git a/src/native_hud_cells.h b/src/native_hud_cells.h
-index ac14ae8..1452b6a 100644
+index ac14ae8..ec724d1 100644
 --- a/src/native_hud_cells.h
 +++ b/src/native_hud_cells.h
-@@ -85,12 +85,14 @@ const std::vector<std::pair<uint64_t, std::vector<Rect>>> kCells = {
-         {330, 332, 72, 26, 3},
-         {402, 332, 62, 26, 3},
-         {940, 380, 82, 18, 3},
--        {894, 497, 72, 12, 3},
-+        {880, 497, 100, 12, 3},
-+        {881, 498, 14, 10, 3},
-         {895, 498, 14, 10, 3},
-         {909, 498, 14, 10, 3},
-         {923, 498, 14, 10, 3},
-         {937, 498, 14, 10, 3},
-         {951, 498, 14, 10, 3},
-+        {965, 498, 14, 10, 3},
+@@ -79,6 +79,7 @@ const std::vector<std::pair<uint64_t, std::vector<Rect>>> kCells = {
+         {72, 231, 24, 24, 3},
+         {463, 279, 18, 22, 3},
+         {487, 301, 14, 14, 3},
++        {472, 438, 16, 12, 3},
      }},
-     {0x21D36C6DC75459ACull, {  // timer bars
-         {252, 378, 158, 34, 3},
+     {0xFBB0D9D26BAA003Aull, {  // label sheet
+         {0, 332, 126, 26, 3},
 diff --git a/src/native_hud_table.h b/src/native_hud_table.h
 index 3f4030d..034fa80 100644
 --- a/src/native_hud_table.h
