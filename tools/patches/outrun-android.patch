@@ -795,7 +795,7 @@ index 14763ec..481ff51 100644
      result->Release();
      return SUCCEEDED(status) && !dxil.empty();
 diff --git a/src/pc_menu.cpp b/src/pc_menu.cpp
-index 48f7104..838bc97 100644
+index 48f7104..eb0b90c 100644
 --- a/src/pc_menu.cpp
 +++ b/src/pc_menu.cpp
 @@ -44,6 +44,20 @@ bool leaderboardInstalled = false;
@@ -851,11 +851,41 @@ index 48f7104..838bc97 100644
  };
  std::array<uint32_t, std::size(kLanTexts)> lanTextAddresses{};
  bool installed = false;
+@@ -247,7 +272,13 @@ void InitializePrototype(rex::Runtime* value, rex::ui::Window* target) {
+   SettingsValues initial{};
+   initial[0] = rex::cvar::GetFlagByName("fullscreen") == "true";
+   const auto scale = rex::cvar::GetFlagByName("resolution_scale");
++#if defined(__ANDROID__)
++  const auto pct = rex::cvar::GetFlagByName("gpu_native_scale_pct");
++  initial[1] = scale == "2" ? 4 : scale == "3" ? 5 :
++               pct == "50" ? 0 : pct == "75" ? 1 : pct == "150" ? 3 : pct == "200" ? 4 : pct == "300" ? 5 : 2;
++#else
+   initial[1] = scale == "2" ? 1 : scale == "3" ? 2 : 0;
++#endif
+   initial[2] = rex::cvar::GetFlagByName("show_fps") == "true";
+   initial[3] = unsigned(REXCVAR_GET(outrun_window_resolution));
+   initial[4] = unsigned(std::clamp(std::stoi(rex::cvar::GetFlagByName("outrun_present_filter")),0,2));
+diff --git a/src/pc_menu_patch.cpp b/src/pc_menu_patch.cpp
+index 43e64f3..fafc1c3 100644
+--- a/src/pc_menu_patch.cpp
++++ b/src/pc_menu_patch.cpp
+@@ -259,7 +259,11 @@ OptionsScript BuildOptionsScript(std::span<const uint8_t> original) {
+   Spinner(pane, 1038, 0xFE504341, {0xFE504343, 0xFE504344, 0xFE504345, 0xFE504346, 0xFE504347, 0xFE504348,
+                                    0xFE504349, 0xFE50434A, 0xFE50434B});
+   // The native renderer sizes its targets for the render scale at start.
++#if defined(__ANDROID__)
++  Spinner(pane, 1025, 0xFE504303, {0xFE504350, 0xFE504351, 0xFE504304, 0xFE504352, 0xFE504305, 0xFE504306});
++#else
+   Spinner(pane, 1025, 0xFE504303, {0xFE504304, 0xFE504305, 0xFE504306});
++#endif
+   Spinner(pane, 1029, 0xFE504313, {0xFE504314, 0xFE504315});
+   Array(pane, 9);
+   Array(pane, 3);
 diff --git a/src/pc_menu_patch.h b/src/pc_menu_patch.h
-index 5037081..bcc1aaa 100644
+index 5037081..e593bea 100644
 --- a/src/pc_menu_patch.h
 +++ b/src/pc_menu_patch.h
-@@ -19,6 +19,34 @@ inline constexpr uint32_t kSetupText = 0xFE50431A, kSetupDescription = 0xFE50431
+@@ -19,6 +19,35 @@ inline constexpr uint32_t kSetupText = 0xFE50431A, kSetupDescription = 0xFE50431
  struct Text { uint32_t id; std::string_view value; };
  // Port-owned IDs, checked against the original English text table by the research test.
  inline constexpr Text kTexts[] = {
@@ -864,6 +894,7 @@ index 5037081..bcc1aaa 100644
 +    {0xFE504302, "Pantalla completa"}, {0xFE504303, "Escala de resolución (reiniciar)"},
 +    {0xFE504304, "1x"}, {0xFE504305, "2x"},
 +    {0xFE504306, "3x"}, {0xFE504307, "Mostrar FPS"},
++    {0xFE504350, "0.5x"}, {0xFE504351, "0.75x"}, {0xFE504352, "1.5x"},
 +    {0xFE504308, "No"}, {0xFE504309, "Sí"},
 +    {0xFE50430A, "Resolución de ventana"}, {0xFE50430B, "1280 x 720"},
 +    {0xFE50430C, "1920 x 1080"}, {0xFE50430D, "2560 x 1440"},
@@ -890,7 +921,7 @@ index 5037081..bcc1aaa 100644
      {0xFE504300, "Display Mode"}, {0xFE504301, "Windowed"},
      {0xFE504302, "Fullscreen"}, {0xFE504303, "Render Scale (restart)"},
      {0xFE504304, "1x"}, {0xFE504305, "2x"},
-@@ -46,6 +74,7 @@ inline constexpr Text kTexts[] = {
+@@ -46,6 +75,7 @@ inline constexpr Text kTexts[] = {
      {kUpdateDescription, "See whether a newer version of the PC port is available."},
      {kSetupText, "Setup"},
      {kSetupDescription, "Close the game and open the setup screen: game files, save folder, fullscreen and desktop shortcut."},
@@ -898,6 +929,72 @@ index 5037081..bcc1aaa 100644
  };
  // Help & Options with a fifth card, Graphics, whose native rows are the PC
  // display settings (Settings keeps the game's own five rows), and a sixth,
+diff --git a/src/pc_settings_store.cpp b/src/pc_settings_store.cpp
+index 6f55fe0..b284b7b 100644
+--- a/src/pc_settings_store.cpp
++++ b/src/pc_settings_store.cpp
+@@ -17,11 +17,19 @@
+ namespace outrun::pc_menu {
+ namespace {
+ constexpr unsigned kSamples[] = {1, 2, 4, 8};
++#if defined(__ANDROID__)
++constexpr unsigned kScalePcts[] = {50, 75, 100, 150, 200, 300};
++#endif
+ // First line of files that write gpu only when the player picked it.
+ constexpr char kHeader[] = "# OutRun PC display settings (gpu only once picked in Settings).";
+ void Validate(const SettingsValues& v) {
++#if defined(__ANDROID__)
++  if (v[0] > 1 || v[1] > 5 || v[2] > 1 || v[3] > 3 || v[4] > 2 || v[5] > 1 || v[6] > 1 || v[7] > 1 || v[8] > 4 ||
++      v[9] > 3 || v[10] > 2 || v[11] > 2 || v[12] > 2 || v[13] > 3 || v[14] >= kFrameRateRows)
++#else
+   if (v[0] > 1 || v[1] > 2 || v[2] > 1 || v[3] > 3 || v[4] > 2 || v[5] > 1 || v[6] > 1 || v[7] > 1 || v[8] > 4 ||
+       v[9] > 3 || v[10] > 2 || v[11] > 2 || v[12] > 2 || v[13] > 3 || v[14] >= kFrameRateRows)
++#endif
+     throw std::runtime_error("Invalid PC settings value");
+ }
+ std::string Trim(std::string s) {
+@@ -94,12 +102,28 @@ std::optional<SettingsValues> LoadSettings(const std::filesystem::path& path) {
+     else if (key == "outrun_hud") index = 13;
+     else if (key == "outrun_frame_rate" || key == "outrun_frame_smoothing") index = 14;  // (the second: before Frame Rate)
+     else if (key == "presentation_vsync") index = 31;
++#if defined(__ANDROID__)
++    else if (key == "gpu_native_scale_pct") index = 30;
++#endif
+     else throw std::runtime_error("Unknown PC settings field");
+     if (seen & (1u << index)) throw std::runtime_error("Duplicate PC settings field");
+     seen |= 1u << index;
+     if (index == 1) {
+       if (value != "1" && value != "2" && value != "3") throw std::runtime_error("Invalid resolution scale");
++#if defined(__ANDROID__)
++      if (!(seen & (1u << 30))) {
++        const unsigned s = unsigned(value[0]-'1');
++        result[1] = s == 0 ? 2 : s == 1 ? 4 : 5;
++      }
++#else
+       result[index] = unsigned(value[0]-'1');
++#endif
++    } else if (index == 30) {
++#if defined(__ANDROID__)
++      const unsigned pct = unsigned(std::atoi(value.c_str()));
++      const auto at = std::find(std::begin(kScalePcts), std::end(kScalePcts), pct);
++      result[1] = at != std::end(kScalePcts) ? unsigned(at - std::begin(kScalePcts)) : 2;
++#endif
+     } else if (index == 3) {
+       if (value.size()!=1 || value[0]<'0' || value[0]>'3') throw std::runtime_error("Invalid window resolution");
+       result[3]=unsigned(value[0]-'0');
+@@ -184,7 +208,12 @@ void SaveSettings(const std::filesystem::path& path, const SettingsValues& value
+   std::ostringstream contents;
+   contents << kHeader << '\n'
+            << "fullscreen = " << (values[0] ? "true" : "false") << '\n'
++#if defined(__ANDROID__)
++           << "resolution_scale = " << (values[1] == 4 ? 2 : values[1] == 5 ? 3 : 1) << '\n'
++           << "gpu_native_scale_pct = " << kScalePcts[values[1]] << '\n'
++#else
+            << "resolution_scale = " << values[1]+1 << '\n'
++#endif
+            << "show_fps = " << (values[2] ? "true" : "false") << '\n'
+            << "outrun_window_resolution = " << values[3] << '\n'
+            << "outrun_present_filter = " << values[4] << '\n'
 diff --git a/src/portable_app.h b/src/portable_app.h
 index 2b089ef..6d936ea 100644
 --- a/src/portable_app.h
