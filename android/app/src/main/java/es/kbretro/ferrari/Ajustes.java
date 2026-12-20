@@ -43,7 +43,8 @@ final class Ajustes {
                 Files.copy(in, f.toPath());
             }
             aplicarPerfilRecomendado(c);
-        } else if (!prefs(c).getString("perfil_soc", "").equals(perfilSoC())) {
+        } else if (!prefs(c).getString("perfil_soc", "").equals(perfilSoC())
+                || ("sd865_d8300".equals(perfilSoC()) && !prefs(c).getBoolean("perfil_d8300_v2", false))) {
             aplicarPerfilRecomendado(c);
         }
         if (!prefs(c).getBoolean("aspecto_auto_v1", false)) {
@@ -82,7 +83,7 @@ final class Ajustes {
     static String nombrePerfilDetectado() {
         switch (perfilSoC()) {
             case "sd8g2": return "Gama alta (SD 8 Gen 2+): 1.5x 1080p, CAS, AF 4x, HUD HD";
-            case "sd865_d8300": return "Equilibrado (Dimensity 8300 / SD 865+): 1x, CAS, AF 2x, HUD HD";
+            case "sd865_d8300": return "Equilibrado (Dimensity 8300 / SD 865+): 0.75x, sin AF/CAS, HUD HD";
             default: return "Rendimiento (gama media): 0.75x, FSR, HUD HD";
         }
     }
@@ -99,9 +100,9 @@ final class Ajustes {
             poner(c, "outrun_present_filter", "1");
         } else if ("sd865_d8300".equals(perfil)) {
             poner(c, "resolution_scale", "1");
-            poner(c, "gpu_native_scale_pct", "100");
-            poner(c, "gpu_native_texture_filtering", "1");
-            poner(c, "outrun_present_filter", "1");
+            poner(c, "gpu_native_scale_pct", "75");
+            poner(c, "gpu_native_texture_filtering", "0");
+            poner(c, "outrun_present_filter", "0");
         } else {
             poner(c, "resolution_scale", "1");
             poner(c, "gpu_native_scale_pct", "75");
@@ -115,7 +116,10 @@ final class Ajustes {
         poner(c, "vsync", "true");
         poner(c, "show_fps", "false");
         poner(c, "outrun_frame_rate", "60");
-        prefs(c).edit().putString("perfil_soc", perfil).putBoolean("aspecto_auto_v1", true).apply();
+        prefs(c).edit().putString("perfil_soc", perfil)
+                .putBoolean("aspecto_auto_v1", true)
+                .putBoolean("perfil_d8300_v2", true)
+                .apply();
     }
 
     /** Devuelve "1" (4:3) si la pantalla es ~4:3 o 3:2, o "0" (16:9) si es panorámica. */
