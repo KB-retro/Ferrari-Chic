@@ -454,13 +454,12 @@ public final class LanzadorActivity extends Activity {
         try {
             bso = new MediaPlayer();
             bso.setDataSource(wav.getAbsolutePath());
-            bso.setVolume(0.65f, 0.65f);
-            bso.setOnCompletionListener(mp -> {
-                if (bso != null) { bso.release(); bso = null; }
-                pistaIndice = (pistaIndice + 1) % PISTAS_JUEGO.length;
-                if (bsoActiva && Ajustes.musica(this)) empezarMusica();
-            });
+            bso.setLooping(true);
+            bso.setVolume(0.45f, 0.45f);
             bso.prepare();
+            if (wav.getName().startsWith("03_Passing_Breeze") && bso.getDuration() > 40000) {
+                bso.seekTo(35000);
+            }
             bso.start();
         } catch (IOException | RuntimeException e) {
             android.util.Log.w("Ferrari", "BSO WAV", e);
