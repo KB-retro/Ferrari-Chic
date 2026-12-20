@@ -173,7 +173,6 @@ public final class OpcionesActivity extends Activity {
                 nota("OutRun Online Arcade · Android Edition\n@Cerebrosolido · KB-retro\n\n"
                         + "Recomp de PC: CaiusCodes (OutRun Online Arcade XBLA PC Recomp)\n"
                         + "ReXGlue: Tom Clay y colaboradores, basado en Xenia\n"
-                        + "Lanzador y controles basados en Underground (nfsux-android)\n"
                         + "SDL3\n\nOutRun es una marca de SEGA. Proyecto de fans sin relación con SEGA.");
                 break;
         }
