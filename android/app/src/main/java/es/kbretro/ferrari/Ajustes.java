@@ -149,21 +149,22 @@ final class Ajustes {
 
     /** native_pipelines.bin y hud/ junto a outrun.toml, donde Plume los busca (una vez por versión). */
     static void copiarNativo(Context c) throws IOException {
-        long version;
+        String sello;
         try {
-            version = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
+            android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            sello = info.getLongVersionCode() + "-" + info.lastUpdateTime;
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            version = -1;
+            sello = "-1";
         }
         File marca = new File(carpeta(c), "nativo.version");
         if (marca.isFile() && new String(Files.readAllBytes(marca.toPath()), StandardCharsets.UTF_8).trim()
-                .equals(String.valueOf(version))) return;
+                .equals(sello)) return;
         copiarAsset(c, "nativo/native_pipelines.bin", new File(carpeta(c), "native_pipelines.bin"));
         String[] hud = c.getAssets().list("nativo/hud");
         if (hud != null) for (String h : hud) copiarAsset(c, "nativo/hud/" + h, new File(new File(carpeta(c), "hud"), h));
         // Una versión nueva puede traer shaders traducidos de otra forma: la caché se rehace sola
         // (va por versión de traducción), así que no se borra.
-        Files.write(marca.toPath(), String.valueOf(version).getBytes(StandardCharsets.UTF_8));
+        Files.write(marca.toPath(), sello.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void copiarAsset(Context c, String asset, File destino) throws IOException {
