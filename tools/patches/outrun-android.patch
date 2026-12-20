@@ -242,7 +242,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..918413b 100644
+index 5b856b6..632b223 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -154,23 +154,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
@@ -366,6 +366,15 @@ index 5b856b6..918413b 100644
                             "/usr/share/fonts/TTF/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                             "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+@@ -4169,7 +4199,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+         }
+       hard[size_t(y) * w + x] = ok;
+     }
+-  const float ramp = std::min(0.5f, 0.75f / float(k));
++  const float ramp = std::min(0.45f, 0.55f / float(k));
+   std::vector<uint8_t> out(size_t(W) * H * 4);
+   for (size_t i = 0; i < size_t(W) * H; ++i) {
+     float a = std::clamp(big[i * 4 + 3], 0.0f, 1.0f);
 @@ -4237,12 +4267,24 @@ struct Made {
  std::mutex g_cache_mutex;
  std::unordered_map<uint64_t, std::shared_ptr<const Made>> g_cache;
@@ -392,6 +401,15 @@ index 5b856b6..918413b 100644
    return it != g_cache.end() ? it->second : nullptr;
  }
  
+@@ -4263,7 +4305,7 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+       made->h = h;
+     } else {
+       const uint32_t k = scale_for(w, h);
+-      made->rgba = enlarge(base, w, h, k, 0.6f);
++      made->rgba = enlarge(base, w, h, k, 1.1f);
+       made->w = w * k;
+       made->h = h * k;
+       if (mode == 2) {  // HD: the redrawn cells over the enlarged picture
 @@ -4350,18 +4392,42 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
    g_cache[cache_key(e.hash, mode)] = std::move(made);
  }
@@ -404,7 +422,7 @@ index 5b856b6..918413b 100644
 +  if (decode_base(f.data(), addr, base, w, h)) {
 +    const uint32_t k = scale_for(w, h);
 +    if (k >= 2) {
-+      made->rgba = enlarge(base, w, h, k, 0.6f);
++      made->rgba = enlarge(base, w, h, k, 1.1f);
 +      made->w = w * k;
 +      made->h = h * k;
 +      bleed(made->rgba, made->w, made->h);
