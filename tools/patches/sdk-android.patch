@@ -144,6 +144,178 @@ index 50638d6..15cf662 100644
  
  namespace rex {
  namespace ui {
+diff --git a/src/audio/xma_context.cpp b/src/audio/xma_context.cpp
+index 19ba6b3..0934642 100644
+--- a/src/audio/xma_context.cpp
++++ b/src/audio/xma_context.cpp
+@@ -13,6 +13,8 @@
+ #include <atomic>
+ #include <chrono>
+ #include <cstring>
++#include <fstream>
++#include <vector>
+ 
+ #include <rex/audio/xma/context.h>
+ #include <rex/audio/xma/decoder.h>
+@@ -829,3 +831,158 @@ void XmaContext::ConvertFrame(const uint8_t** samples, bool is_two_channel,
+ }
+ 
+ }  // namespace rex::audio
++
++extern "C" __attribute__((visibility("default"))) int rex_decode_xma_to_wav(
++    const char* xma_path, const char* wav_path) {
++  if (!xma_path || !wav_path) return -1;
++  std::ifstream in(xma_path, std::ios::binary | std::ios::ate);
++  if (!in) return -2;
++  const std::streamsize file_sz = in.tellg();
++  if (file_sz < 64) return -3;
++  in.seekg(0, std::ios::beg);
++  std::vector<uint8_t> file(static_cast<size_t>(file_sz));
++  if (!in.read(reinterpret_cast<char*>(file.data()), file_sz)) return -4;
++
++  auto rd32 = [&](size_t off) -> uint32_t {
++    return uint32_t(file[off]) | (uint32_t(file[off + 1]) << 8) |
++           (uint32_t(file[off + 2]) << 16) | (uint32_t(file[off + 3]) << 24);
++  };
++  if (std::memcmp(file.data(), "RIFF", 4) != 0 ||
++      std::memcmp(file.data() + 8, "WAVE", 4) != 0) {
++    return -5;
++  }
++
++  uint32_t sample_rate = 44100;
++  const uint8_t* data_ptr = nullptr;
++  size_t data_size = 0;
++  for (size_t pos = 12; pos + 8 <= file.size();) {
++    const uint32_t csz = rd32(pos + 4);
++    if (pos + 8 + csz > file.size()) break;
++    if (std::memcmp(file.data() + pos, "fmt ", 4) == 0 && csz >= 16) {
++      const uint32_t sr = rd32(pos + 8 + 12);
++      if (sr >= 8000 && sr <= 96000) sample_rate = sr;
++    } else if (std::memcmp(file.data() + pos, "data", 4) == 0) {
++      data_ptr = file.data() + pos + 8;
++      data_size = csz;
++    }
++    pos += 8 + size_t(csz) + (csz & 1u);
++  }
++  if (!data_ptr || data_size < 2048) return -6;
++
++  const size_t num_packets = data_size / 2048;
++  constexpr size_t kPktPayloadBytes = 2044;
++  constexpr uint64_t kPktPayloadBits = kPktPayloadBytes * 8;
++  std::vector<uint8_t> payload(num_packets * kPktPayloadBytes);
++  for (size_t p = 0; p < num_packets; ++p) {
++    std::memcpy(payload.data() + p * kPktPayloadBytes,
++                data_ptr + p * 2048 + 4, kPktPayloadBytes);
++  }
++
++  const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_XMAFRAMES);
++  if (!codec) return -7;
++  AVCodecContext* ctx = avcodec_alloc_context3(codec);
++  if (!ctx) return -8;
++  ctx->sample_rate = static_cast<int>(sample_rate);
++  ctx->channels = 2;
++  ctx->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
++  if (avcodec_open2(ctx, codec, nullptr) < 0) {
++    avcodec_free_context(&ctx);
++    return -9;
++  }
++
++  AVPacket* pkt = av_packet_alloc();
++  AVFrame* frame = av_frame_alloc();
++  std::vector<uint8_t> xma_frame(4096);
++  std::vector<int16_t> pcm;
++  pcm.reserve(num_packets * 2048);
++
++  auto packet_first_bit = [&](size_t p) -> uint64_t {
++    const uint32_t off = rex::audio::xma::GetPacketFrameOffset(data_ptr + p * 2048);
++    return off >= 32 ? uint64_t(off - 32) : kPktPayloadBits;
++  };
++  auto next_valid_packet_bit = [&](size_t start_p) -> uint64_t {
++    for (size_t p = start_p; p < num_packets; ++p) {
++      const uint64_t fb = packet_first_bit(p);
++      if (fb < kPktPayloadBits) return p * kPktPayloadBits + fb;
++    }
++    return payload.size() * 8;
++  };
++
++  rex::stream::BitStream stream(payload.data(), payload.size() * 8);
++  uint64_t cur_bit = next_valid_packet_bit(0);
++  while (cur_bit + 15 <= payload.size() * 8) {
++    stream.SetOffset(cur_bit);
++    const uint64_t fsz = stream.Peek(15);
++    if (fsz == 0 || fsz == rex::audio::xma::kMaxFrameLength ||
++        cur_bit + fsz > payload.size() * 8 || fsz / 8 + 4 > xma_frame.size()) {
++      const size_t cur_pkt = static_cast<size_t>(cur_bit / kPktPayloadBits);
++      cur_bit = next_valid_packet_bit(cur_pkt + 1);
++      continue;
++    }
++
++    std::fill(xma_frame.begin(), xma_frame.end(), 0);
++    const uint32_t pad_start = static_cast<uint32_t>(stream.Copy(xma_frame.data() + 1, fsz));
++    const int pkt_sz = static_cast<int>(1 + ((pad_start + fsz) / 8) + (((pad_start + fsz) % 8) ? 1 : 0));
++    const uint32_t pad_end = static_cast<uint32_t>(pkt_sz * 8 - (8 + pad_start + fsz));
++    xma_frame[0] = static_cast<uint8_t>(((pad_start & 7u) << 5) | ((pad_end & 7u) << 2));
++
++    pkt->data = xma_frame.data();
++    pkt->size = pkt_sz;
++    if (avcodec_send_packet(ctx, pkt) >= 0) {
++      while (avcodec_receive_frame(ctx, frame) >= 0) {
++        const float* ch0 = reinterpret_cast<const float*>(frame->data[0]);
++        const float* ch1 = frame->channels > 1 && frame->data[1]
++                               ? reinterpret_cast<const float*>(frame->data[1])
++                               : ch0;
++        const int n = frame->nb_samples;
++        for (int i = 0; i < n; ++i) {
++          const float s0 = std::clamp(ch0[i], -1.0f, 1.0f) * 32767.0f;
++          const float s1 = std::clamp(ch1[i], -1.0f, 1.0f) * 32767.0f;
++          pcm.push_back(static_cast<int16_t>(s0));
++          pcm.push_back(static_cast<int16_t>(s1));
++        }
++      }
++    }
++
++    stream.SetOffset(cur_bit + fsz - 1);
++    const bool more = stream.Read(1) != 0;
++    if (more) {
++      cur_bit += fsz;
++    } else {
++      const size_t end_pkt = static_cast<size_t>((cur_bit + fsz - 1) / kPktPayloadBits);
++      cur_bit = next_valid_packet_bit(end_pkt + 1);
++    }
++  }
++
++  av_frame_free(&frame);
++  av_packet_free(&pkt);
++  avcodec_free_context(&ctx);
++
++  if (pcm.empty()) return -10;
++
++  const std::string tmp_path = std::string(wav_path) + ".tmp";
++  std::ofstream out(tmp_path, std::ios::binary);
++  if (!out) return -11;
++  const uint32_t data_bytes = static_cast<uint32_t>(pcm.size() * sizeof(int16_t));
++  const uint32_t riff_bytes = 36u + data_bytes;
++  const uint32_t byte_rate = sample_rate * 4u;
++  uint8_t hdr[44] = {
++      'R', 'I', 'F', 'F',
++      uint8_t(riff_bytes), uint8_t(riff_bytes >> 8), uint8_t(riff_bytes >> 16), uint8_t(riff_bytes >> 24),
++      'W', 'A', 'V', 'E',
++      'f', 'm', 't', ' ',
++      16, 0, 0, 0,
++      1, 0, 2, 0,
++      uint8_t(sample_rate), uint8_t(sample_rate >> 8), uint8_t(sample_rate >> 16), uint8_t(sample_rate >> 24),
++      uint8_t(byte_rate), uint8_t(byte_rate >> 8), uint8_t(byte_rate >> 16), uint8_t(byte_rate >> 24),
++      4, 0, 16, 0,
++      'd', 'a', 't', 'a',
++      uint8_t(data_bytes), uint8_t(data_bytes >> 8), uint8_t(data_bytes >> 16), uint8_t(data_bytes >> 24),
++  };
++  out.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
++  out.write(reinterpret_cast<const char*>(pcm.data()), data_bytes);
++  out.close();
++  if (!out) return -12;
++  std::rename(tmp_path.c_str(), wav_path);
++  return 0;
++}
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 index faa4847..f669a5a 100644
 --- a/src/core/CMakeLists.txt

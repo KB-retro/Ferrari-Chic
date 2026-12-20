@@ -43,6 +43,8 @@ final class Ajustes {
                 Files.copy(in, f.toPath());
             }
             aplicarPerfilRecomendado(c);
+        } else if (!prefs(c).getString("perfil_soc", "").equals(perfilSoC())) {
+            aplicarPerfilRecomendado(c);
         }
         // Renderizador: usar siempre Plume (el nativo del port de PC) cuando el APK lo trae.
         boolean plume = hayPlume(c);
@@ -54,29 +56,53 @@ final class Ajustes {
         poner(c, "user_language", "5");
     }
 
-    /** Ajustes visuales y de rendimiento recomendados según el SoC (SD 8 Gen 2 vs Dimensity 8300 / SD 865 / otros). */
-    static void aplicarPerfilRecomendado(Context c) {
-        File pc = pcSettings(c);
-        if (pc.isFile()) pc.delete();
+    static String perfilSoC() {
         String soc = "";
         if (android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.SOC_MODEL != null) {
             soc = android.os.Build.SOC_MODEL.toUpperCase(java.util.Locale.ROOT);
         }
-        String hw = (android.os.Build.BOARD + " " + android.os.Build.HARDWARE).toLowerCase(java.util.Locale.ROOT);
-        boolean gamaAlta = soc.contains("SM8550") || soc.contains("QCS8550") || soc.contains("SM8650")
-                || hw.contains("kalama") || hw.contains("pineapple");
-        if (gamaAlta) {
-            // Snapdragon 8 Gen 2+: 1.5x (1080p nativo) con CAS, anisotrópico 4x y HUD HD.
+        String hw = (android.os.Build.BOARD + " " + android.os.Build.HARDWARE + " " + android.os.Build.MODEL)
+                .toLowerCase(java.util.Locale.ROOT);
+        if (soc.contains("SM8550") || soc.contains("QCS8550") || soc.contains("SM8650") || soc.contains("SM8750")
+                || hw.contains("kalama") || hw.contains("pineapple") || hw.contains("sun")) {
+            return "sd8g2";
+        }
+        if (soc.contains("SM8250") || soc.contains("SM8350") || soc.contains("SM8450") || soc.contains("SM8475")
+                || soc.contains("MT6897") || soc.contains("MT6983") || soc.contains("MT6985")
+                || hw.contains("kona") || hw.contains("lahaina") || hw.contains("taro") || hw.contains("mt6897")) {
+            return "sd865_d8300";
+        }
+        return "medio";
+    }
+
+    static String nombrePerfilDetectado() {
+        switch (perfilSoC()) {
+            case "sd8g2": return "Gama alta (SD 8 Gen 2+): 1.5x 1080p, CAS, AF 4x, HUD HD";
+            case "sd865_d8300": return "Equilibrado (Dimensity 8300 / SD 865+): 1x, CAS, AF 2x, HUD HD";
+            default: return "Rendimiento (gama media): 0.75x, FSR, HUD HD";
+        }
+    }
+
+    /** Ajustes visuales y de rendimiento recomendados según el SoC detectado. */
+    static void aplicarPerfilRecomendado(Context c) {
+        File pc = pcSettings(c);
+        if (pc.isFile()) pc.delete();
+        String perfil = perfilSoC();
+        if ("sd8g2".equals(perfil)) {
             poner(c, "resolution_scale", "1");
             poner(c, "gpu_native_scale_pct", "150");
             poner(c, "gpu_native_texture_filtering", "2");
             poner(c, "outrun_present_filter", "1");
-        } else {
-            // Dimensity 8300 / Snapdragon 865 / otros: 1x nativo con CAS, anisotrópico 2x y HUD HD.
+        } else if ("sd865_d8300".equals(perfil)) {
             poner(c, "resolution_scale", "1");
             poner(c, "gpu_native_scale_pct", "100");
             poner(c, "gpu_native_texture_filtering", "1");
             poner(c, "outrun_present_filter", "1");
+        } else {
+            poner(c, "resolution_scale", "1");
+            poner(c, "gpu_native_scale_pct", "75");
+            poner(c, "gpu_native_texture_filtering", "0");
+            poner(c, "outrun_present_filter", "2");
         }
         poner(c, "gpu_native_msaa", "1");
         poner(c, "outrun_hud", "2");
@@ -85,6 +111,7 @@ final class Ajustes {
         poner(c, "vsync", "true");
         poner(c, "show_fps", "false");
         poner(c, "outrun_frame_rate", "60");
+        prefs(c).edit().putString("perfil_soc", perfil).apply();
     }
 
     /** ¿Este APK trae Plume (libdxcompiler.so y la lista de pipelines)? */

@@ -382,8 +382,30 @@ public final class LanzadorActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ BSO
+    private static final String[] PISTAS_JUEGO = {
+            "03_Passing_Breeze.xma",
+            "01_Splash_wave.xma",
+            "02_magical_sound_shower.xma",
+            "04_Risky_Ride.xma",
+            "05_Shiny_World.xma",
+            "06_Night_Flight.xma",
+            "07_Life_was_a_Bore.xma",
+    };
+    private int pistaIndice = 0;
+    private volatile boolean bsoActiva = false;
+    private volatile boolean xmaCargada = false;
+
     private void empezarMusica() {
+        bsoActiva = true;
         if (bso != null || !Ajustes.musica(this)) return;
+        File sonidoDir = new File(Ajustes.juego(this), "Sound");
+        if (sonidoDir.isDirectory()) {
+            File xma = new File(sonidoDir, PISTAS_JUEGO[pistaIndice % PISTAS_JUEGO.length]);
+            if (xma.isFile()) {
+                reproducirXma(xma);
+                return;
+            }
+        }
         try {
             String archivo = null;
             for (String a : getAssets().list("")) if (a.startsWith("bso.")) archivo = a;
@@ -402,7 +424,52 @@ public final class LanzadorActivity extends Activity {
         }
     }
 
+    private void reproducirXma(File xma) {
+        File cacheDir = new File(Ajustes.carpeta(this), "cache/bso");
+        File wav = new File(cacheDir, xma.getName().replace(".xma", ".wav"));
+        if (wav.isFile() && wav.length() > 44) {
+            iniciarWav(wav);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                cacheDir.mkdirs();
+                if (!xmaCargada) {
+                    System.loadLibrary("rexruntime");
+                    System.loadLibrary("main");
+                    xmaCargada = true;
+                }
+                if (Nativo.decodificarXma(xma.getAbsolutePath(), wav.getAbsolutePath())) {
+                    runOnUiThread(() -> {
+                        if (bsoActiva && Ajustes.musica(this) && bso == null) iniciarWav(wav);
+                    });
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("Ferrari", "BSO XMA", t);
+            }
+        }, "bso-xma").start();
+    }
+
+    private void iniciarWav(File wav) {
+        try {
+            bso = new MediaPlayer();
+            bso.setDataSource(wav.getAbsolutePath());
+            bso.setVolume(0.65f, 0.65f);
+            bso.setOnCompletionListener(mp -> {
+                if (bso != null) { bso.release(); bso = null; }
+                pistaIndice = (pistaIndice + 1) % PISTAS_JUEGO.length;
+                if (bsoActiva && Ajustes.musica(this)) empezarMusica();
+            });
+            bso.prepare();
+            bso.start();
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("Ferrari", "BSO WAV", e);
+            pararMusica();
+        }
+    }
+
     private void pararMusica() {
+        bsoActiva = false;
         if (bso != null) { bso.release(); bso = null; }
     }
 

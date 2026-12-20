@@ -13,6 +13,8 @@ final class Nativo {
     static native void tactil(int botones, float direccion, float acelerador, float freno);
     /** Pulsa unos botones durante ms milisegundos (pausa, por ejemplo). */
     static native void pulsar(int botones, int ms);
+    /** Decodifica una pista .xma del juego a .wav para reproducirla en el lanzador. */
+    static native boolean decodificarXma(String xmaPath, String wavPath);
 
     static volatile Vibracion vibracion;
 

@@ -132,8 +132,8 @@ public final class OpcionesActivity extends Activity {
                 toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
                         new String[] { "0", "1", "2", "3" });
                 nota(Ajustes.hayPlume(c)
-                        ? "Renderizador nativo Plume siempre activo: HUD HD, MSAA, FSR y la imagen fiel al original. "
-                          + "La primera carrera traduce los shaders y puede dar tirones; luego quedan guardados."
+                        ? "Perfil detectado: " + Ajustes.nombrePerfilDetectado() + ".\n"
+                          + "Plume siempre activo. La primera carrera traduce los shaders y puede dar tirones; luego quedan guardados."
                         : "Este APK no incluye los recursos de Plume.");
                 restablecer();
                 break;

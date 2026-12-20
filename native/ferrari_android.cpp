@@ -145,6 +145,8 @@ std::unique_ptr<rex::input::InputDriver> CreateTouchInput() {
 }
 }  // namespace ferrari
 
+extern "C" int rex_decode_xma_to_wav(const char* xma_path, const char* wav_path);
+
 extern "C" {
 
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
@@ -180,6 +182,17 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_pulsar(JNIEnv*, jclass, ji
   g_pulse_until.store(NowMs() + std::max(ms, 30), std::memory_order_relaxed);
   g_pulse.store(static_cast<uint32_t>(buttons) & 0xFFFF, std::memory_order_release);
   g_packet.fetch_add(1, std::memory_order_relaxed);
+}
+
+JNIEXPORT jboolean JNICALL Java_es_kbretro_ferrari_Nativo_decodificarXma(
+    JNIEnv* env, jclass, jstring xma, jstring wav) {
+  if (!xma || !wav) return JNI_FALSE;
+  const char* x = env->GetStringUTFChars(xma, nullptr);
+  const char* w = env->GetStringUTFChars(wav, nullptr);
+  const int rc = (x && w) ? rex_decode_xma_to_wav(x, w) : -1;
+  if (x) env->ReleaseStringUTFChars(xma, x);
+  if (w) env->ReleaseStringUTFChars(wav, w);
+  return rc == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"
