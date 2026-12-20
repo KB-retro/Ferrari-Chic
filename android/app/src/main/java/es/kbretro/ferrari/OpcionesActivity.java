@@ -82,6 +82,7 @@ public final class OpcionesActivity extends Activity {
             t.setPadding(Estilo.dp(this, 12), Estilo.dp(this, 6), Estilo.dp(this, 12), Estilo.dp(this, 6));
             if (i == seccion) t.setBackground(Estilo.fondo(this, Color.argb(160, 255, 64, 160), 12));
             t.setOnClickListener(v -> { seccion = n; mostrar(); });
+            Estilo.foco(t, 12);
             pestanas.addView(t);
         }
         filas.removeAllViews();
