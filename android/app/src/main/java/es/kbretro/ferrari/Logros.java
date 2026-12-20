@@ -1,8 +1,20 @@
 package es.kbretro.ferrari;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -89,5 +101,117 @@ final class Logros {
     static Bitmap iconoBitmap(Context c, Logro l) {
         File f = new File(Ajustes.juego(c), l.icono);
         return f.isFile() ? BitmapFactory.decodeFile(f.getAbsolutePath()) : null;
+    }
+
+    static LinearLayout construirPanel(Context c, boolean compacto) {
+        LinearLayout panel = new LinearLayout(c);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(Estilo.panel(c));
+        int p = Estilo.dp(c, compacto ? 12 : 14);
+        panel.setPadding(p, p, p, p);
+
+        Set<Integer> ok = desbloqueados(c);
+        TextView titulo = Estilo.texto(c,
+                "Logros  ·  " + ok.size() + " / " + TODOS.length,
+                compacto ? 16 : 17, Estilo.TEXTO, true);
+        titulo.setGravity(Gravity.CENTER);
+        titulo.setShadowLayer(8, 0, 0, Estilo.MAGENTA);
+        panel.addView(titulo);
+
+        ScrollView scroll = new ScrollView(c);
+        scroll.setFocusable(false);
+        LinearLayout lista = new LinearLayout(c);
+        lista.setOrientation(LinearLayout.VERTICAL);
+        lista.setClipChildren(false);
+        lista.setClipToPadding(false);
+        int lp = Estilo.dp(c, compacto ? 8 : 10);
+        lista.setPadding(lp, Estilo.dp(c, 6), lp, Estilo.dp(c, 6));
+        scroll.addView(lista);
+
+        ColorMatrix bw = new ColorMatrix();
+        bw.setSaturation(0f);
+        ColorMatrixColorFilter gris = new ColorMatrixColorFilter(bw);
+
+        for (Logro l : TODOS) {
+            boolean desbl = ok.contains(l.id);
+            LinearLayout fila = new LinearLayout(c);
+            fila.setOrientation(LinearLayout.HORIZONTAL);
+            fila.setGravity(Gravity.CENTER_VERTICAL);
+            int fp = Estilo.dp(c, compacto ? 6 : 8);
+            fila.setPadding(fp * 2, fp, fp * 2, fp);
+            fila.setBackground(Estilo.fondo(c,
+                    desbl ? Color.argb(150, 32, 54, 72) : Color.argb(105, 34, 26, 60), 12));
+
+            ImageView iv = new ImageView(c);
+            Bitmap bmp = iconoBitmap(c, l);
+            if (bmp != null) iv.setImageBitmap(bmp);
+            if (!desbl) {
+                iv.setColorFilter(gris);
+                iv.setAlpha(0.45f);
+            }
+            int tam = Estilo.dp(c, compacto ? 36 : 44);
+            LinearLayout.LayoutParams lpi = new LinearLayout.LayoutParams(tam, tam);
+            lpi.rightMargin = Estilo.dp(c, 10);
+            fila.addView(iv, lpi);
+
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(Estilo.texto(c, l.titulo, compacto ? 14 : 15, desbl ? Estilo.TEXTO : Estilo.TENUE, true));
+            col.addView(Estilo.texto(c, l.descripcion, compacto ? 11 : 12, Estilo.TENUE, false));
+            fila.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            TextView estado = Estilo.texto(c, desbl ? "✓ Desbloqueado" : "Bloqueado",
+                    compacto ? 12 : 13, desbl ? Estilo.CIAN : Estilo.TENUE, true);
+            estado.setPadding(Estilo.dp(c, 10), 0, 0, 0);
+            fila.addView(estado);
+
+            Estilo.foco(fila, 12);
+            LinearLayout.LayoutParams lpf = new LinearLayout.LayoutParams(-1, -2);
+            lpf.bottomMargin = Estilo.dp(c, compacto ? 5 : 6);
+            lista.addView(fila, lpf);
+        }
+
+        LinearLayout.LayoutParams lps = new LinearLayout.LayoutParams(-1, 0, 1f);
+        lps.topMargin = Estilo.dp(c, compacto ? 6 : 10);
+        panel.addView(scroll, lps);
+
+        TextView ayuda = Estilo.texto(c, "▲ ▼ desplazar  ·  Ⓑ volver", compacto ? 11 : 12, Estilo.TENUE, false);
+        ayuda.setGravity(Gravity.CENTER);
+        ayuda.setPadding(0, Estilo.dp(c, 4), 0, 0);
+        panel.addView(ayuda);
+        panel.setTag(lista);
+        return panel;
+    }
+
+    static AlertDialog mostrarDialogo(JuegoActivity act, Runnable alVolver) {
+        LinearLayout panel = construirPanel(act, true);
+        AlertDialog d = new AlertDialog.Builder(act).setView(panel).create();
+        d.setOnDismissListener(x -> {
+            Estilo.pantallaCompleta(act);
+            if (alVolver != null) alVolver.run();
+        });
+        d.setOnKeyListener((dlg, keyCode, e) -> {
+            if ((keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BACK)
+                    && e.getAction() == KeyEvent.ACTION_UP) {
+                d.dismiss();
+                return true;
+            }
+            return false;
+        });
+        Window w = d.getWindow();
+        if (w != null) w.setBackgroundDrawableResource(android.R.color.transparent);
+        d.show();
+        if (w != null) {
+            android.graphics.Rect r = act.getWindowManager().getMaximumWindowMetrics().getBounds();
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = Math.min((int) (r.width() * 0.84f), Estilo.dp(act, 580));
+            lp.height = Math.min((int) (r.height() * 0.86f), Estilo.dp(act, 420));
+            w.setAttributes(lp);
+        }
+        Object tag = panel.getTag();
+        if (tag instanceof LinearLayout && ((LinearLayout) tag).getChildCount() > 0) {
+            ((LinearLayout) tag).getChildAt(0).requestFocus();
+        }
+        return d;
     }
 }

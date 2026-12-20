@@ -27,13 +27,12 @@ public final class JuegoActivity extends SDLActivity {
     private TextView botonMenu;
     private AlertDialog menu;
     private AlertDialog ajustesDialog;
+    private AlertDialog logrosDialog;
     private InputManager.InputDeviceListener oyenteMandos;
     private long menuCerradoEn;
     private long iniciadoEn;
     private boolean salidaVoluntaria;
     private boolean juegoPausado;
-    private boolean enLogros;
-    private static final int REQ_LOGROS = 101;
     private android.os.PerformanceHintManager.Session adpf;
     private final Handler adpfHandler = new Handler(Looper.getMainLooper());
 
@@ -182,7 +181,9 @@ public final class JuegoActivity extends SDLActivity {
     // ------------------------------------------------------------------ menú rápido
     private void abrirMenu() {
         if (tactiles == null) return;
-        if (isFinishing() || (menu != null && menu.isShowing()) || (ajustesDialog != null && ajustesDialog.isShowing())) return;
+        if (isFinishing() || (menu != null && menu.isShowing())
+                || (ajustesDialog != null && ajustesDialog.isShowing())
+                || (logrosDialog != null && logrosDialog.isShowing())) return;
         if (android.os.SystemClock.uptimeMillis() - menuCerradoEn < 400) return;
         if (tactiles != null) tactiles.soltarTodo();
         pausarJuego(true);
@@ -212,13 +213,16 @@ public final class JuegoActivity extends SDLActivity {
             });
         });
         opcion(caja, "🏆  Logros", false, () -> {
-            enLogros = true;
             if (menu != null) {
                 menu.setOnDismissListener(null);
                 menu.dismiss();
                 menu = null;
             }
-            startActivityForResult(new Intent(this, LogrosActivity.class), REQ_LOGROS);
+            logrosDialog = Logros.mostrarDialogo(this, () -> {
+                logrosDialog = null;
+                menuCerradoEn = 0;
+                abrirMenu();
+            });
         });
         opcion(caja, "⌂  Volver al lanzador", false, this::volverAlLanzador);
         opcion(caja, "✕  Salir del juego", false, () -> {
@@ -231,7 +235,7 @@ public final class JuegoActivity extends SDLActivity {
         menu.setOnDismissListener(d -> {
             menu = null;
             menuCerradoEn = android.os.SystemClock.uptimeMillis();
-            if (ajustesDialog == null && !enLogros) pausarJuego(false);
+            if (ajustesDialog == null && logrosDialog == null) pausarJuego(false);
             Estilo.pantallaCompleta(this);
         });
         if (menu.getWindow() != null) menu.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
@@ -281,19 +285,10 @@ public final class JuegoActivity extends SDLActivity {
         return super.dispatchKeyEvent(e);
     }
 
-    @Override protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req == REQ_LOGROS) {
-            enLogros = false;
-            menuCerradoEn = 0;
-            abrirMenu();
-        }
-    }
-
     @Override protected void onResume() {
         super.onResume();
         if (tactiles != null) { tactiles.leerAjustes(); tactiles.reanudar(); actualizarTactiles(); }
-        if (menu == null && ajustesDialog == null && !enLogros) pausarJuego(false);
+        if (menu == null && ajustesDialog == null && logrosDialog == null) pausarJuego(false);
         Estilo.pantallaCompleta(this);
     }
 
@@ -304,6 +299,7 @@ public final class JuegoActivity extends SDLActivity {
     }
 
     @Override protected void onDestroy() {
+        if (logrosDialog != null) { logrosDialog.dismiss(); logrosDialog = null; }
         if (ajustesDialog != null) { ajustesDialog.dismiss(); ajustesDialog = null; }
         if (menu != null) { menu.dismiss(); menu = null; }
         if (oyenteMandos != null) {
