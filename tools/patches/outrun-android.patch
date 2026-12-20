@@ -222,6 +222,25 @@ index 9ecfedd..4c8a89a 100644
  #else
    wchar_t exe[MAX_PATH] = {};
    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+diff --git a/src/menu_pointer.cpp b/src/menu_pointer.cpp
+index b000bbd..d4337d1 100644
+--- a/src/menu_pointer.cpp
++++ b/src/menu_pointer.cpp
+@@ -94,12 +94,10 @@ void Scroll(int steps){
+ }
+ void RegisterScript(uint32_t address,uint32_t hash){scripts[address]=hash;}
+ bool FastHoverAnimation(uint32_t vm,uint8_t* base) {
+-  if(plan.target<0 || plan.action!=0 || plan.vertical ||
+-     plan.epoch!=cancelEpoch.load() || GetTickCount64()>plan.deadline)return false;
+   const auto script=REX_LOAD_U32(vm+8),pc=REX_LOAD_U32(vm+4)-script;
+   const auto found=scripts.find(script);
+-  // menu_manager's card-navigation branch only. Page entry/exit animations,
+-  // dialogs and all physical-input navigation retain their normal waits.
++  // menu_manager's card-navigation branch: allow immediate successive selections
++  // (both pointer hover and gamepad/D-pad) without blocking on card animation.
+   return found!=scripts.end() && found->second==0x1C39026A && pc>=0x510 && pc<0x7E8;
+ }
+ void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
 index 5b856b6..a156834 100644
 --- a/src/native_gpu.cpp
