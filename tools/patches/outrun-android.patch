@@ -242,7 +242,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..632b223 100644
+index 5b856b6..8d79342 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -154,23 +154,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
@@ -375,7 +375,7 @@ index 5b856b6..632b223 100644
    std::vector<uint8_t> out(size_t(W) * H * 4);
    for (size_t i = 0; i < size_t(W) * H; ++i) {
      float a = std::clamp(big[i * 4 + 3], 0.0f, 1.0f);
-@@ -4237,12 +4267,24 @@ struct Made {
+@@ -4237,6 +4267,17 @@ struct Made {
  std::mutex g_cache_mutex;
  std::unordered_map<uint64_t, std::shared_ptr<const Made>> g_cache;
  std::unordered_set<uint64_t> g_building;
@@ -393,52 +393,127 @@ index 5b856b6..632b223 100644
  
  uint64_t cache_key(uint64_t hash, int mode) { return hash ^ (uint64_t(mode) << 60); }
  
- std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
-   std::lock_guard<std::mutex> lock(g_cache_mutex);
--  const auto it = g_cache.find(cache_key(hash, mode));
-+  const int effective = (!find(hash) && g_dynamic_hud.count(hash) && (mode == 1 || mode == 2)) ? 1 : mode;
-+  const auto it = g_cache.find(cache_key(hash, effective));
+@@ -4246,14 +4287,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
    return it != g_cache.end() ? it->second : nullptr;
  }
  
-@@ -4263,7 +4305,7 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+-void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode) {
++void build(const Texture* e, uint64_t cache_hash, std::array<uint32_t, 6> f, uint32_t addr, int mode) {
+   const double t0 = now_ms();
+   auto made = std::make_shared<Made>();
+   uint32_t w = 0, h = 0;
+   std::vector<uint8_t> base;
+   if (decode_base(f.data(), addr, base, w, h)) {
+-    if (mode == 3) {  // Off: the race's cells cleared
+-      for (const Rect& r : e.rects) {
++    if (mode == 3 && e) {  // Off: the race's cells cleared
++      for (const Rect& r : e->rects) {
+         if (!(r.flags & kRace)) continue;
+         for (uint32_t y = r.y; y < std::min(r.y + r.h, h); ++y)
+           for (uint32_t x = r.x; x < std::min(r.x + r.w, w); ++x) std::memset(&base[(size_t(y) * w + x) * 4], 0, 4);
+@@ -4261,40 +4302,50 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+       made->rgba = std::move(base);
+       made->w = w;
        made->h = h;
-     } else {
+-    } else {
++    } else if (mode == 1 || mode == 2) {
        const uint32_t k = scale_for(w, h);
 -      made->rgba = enlarge(base, w, h, k, 0.6f);
-+      made->rgba = enlarge(base, w, h, k, 1.1f);
-       made->w = w * k;
-       made->h = h * k;
-       if (mode == 2) {  // HD: the redrawn cells over the enlarged picture
-@@ -4350,18 +4392,42 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
-   g_cache[cache_key(e.hash, mode)] = std::move(made);
+-      made->w = w * k;
+-      made->h = h * k;
+-      if (mode == 2) {  // HD: the redrawn cells over the enlarged picture
+-        int aw = 0, ah = 0;
+-        size_t png_bytes = 0;
+-        std::vector<uint8_t> art;
+-        const std::filesystem::path name =
+-            std::filesystem::path(exe_dir()) / "hud" / fmt::format("{:016X}.png", e.hash);
+-        if (std::ifstream file(name, std::ios::binary); file) {
+-          const std::vector<uint8_t> png((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+-          png_bytes = png.size();
+-          art = rex::ui::DecodeImageRGBA(png.data(), png.size(), aw, ah);
++      if (k >= 2) {
++        made->rgba = enlarge(base, w, h, k, 1.1f);
++        made->w = w * k;
++        made->h = h * k;
++        if (mode == 2 && !e && w == 512 && h == 512) {
++          size_t nz = 0;
++          const size_t total = size_t(w) * h;
++          for (size_t i = 0; i < total; ++i)
++            if (base[i * 4 + 3] > 20) ++nz;
++          const double pct = double(nz) * 100.0 / double(total);
++          e = find(pct < 1.2 ? 0x21D36C6DC75459ACull
++                               : (pct < 6.0 ? 0x4D23944303D91F91ull : 0x92F50FBE36F99AC3ull));
+         }
+-        if (!art.empty() && uint32_t(aw) == made->w && uint32_t(ah) == made->h) {
+-          for (const Rect& r : e.rects) {
+-            if (!(r.flags & kRedrawn)) continue;
+-            const uint32_t x0 = std::min(r.x * k, made->w), y0 = std::min(r.y * k, made->h);
+-            const uint32_t x1 = std::min((r.x + r.w) * k, made->w), y1 = std::min((r.y + r.h) * k, made->h);
+-            for (uint32_t y = y0; y < y1; ++y)
+-              std::memcpy(&made->rgba[(size_t(y) * made->w + x0) * 4], &art[(size_t(y) * made->w + x0) * 4],
+-                          size_t(x1 - x0) * 4);
++        if (mode == 2 && e) {  // HD: the redrawn cells over the enlarged picture
++          int aw = 0, ah = 0;
++          size_t png_bytes = 0;
++          std::vector<uint8_t> art;
++          const std::filesystem::path name =
++              std::filesystem::path(exe_dir()) / "hud" / fmt::format("{:016X}.png", e->hash);
++          if (std::ifstream file(name, std::ios::binary); file) {
++            const std::vector<uint8_t> png((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
++            png_bytes = png.size();
++            art = rex::ui::DecodeImageRGBA(png.data(), png.size(), aw, ah);
+           }
+-        } else if (std::any_of(e.rects.begin(), e.rects.end(), [](const Rect& r) { return r.flags & kRedrawn; })) {
+-          REXKRNL_WARN("ORNATIVE HUD: no redrawn art {}x{} for {:016X} ({}) in the hud folder beside outrun.exe "
+-                       "(file {} bytes, decoded {}x{}); enlarged only", made->w, made->h, e.hash, e.name, png_bytes, aw, ah);
+-        }
+-        // A light logo on a dark disc (the dial's emblem, not redrawn): its
+-        // enlarged brightness is re-cut into crisp edges, a light shape over the
+-        // redrawn dial's disc colour.
+-        for (const Rect& r : e.rects) {
+-          if (!(r.flags & kLogo)) continue;
++          if (!art.empty() && uint32_t(aw) == made->w && uint32_t(ah) == made->h) {
++            for (const Rect& r : e->rects) {
++              if (!(r.flags & kRedrawn)) continue;
++              const uint32_t x0 = std::min(r.x * k, made->w), y0 = std::min(r.y * k, made->h);
++              const uint32_t x1 = std::min((r.x + r.w) * k, made->w), y1 = std::min((r.y + r.h) * k, made->h);
++              for (uint32_t y = y0; y < y1; ++y)
++                std::memcpy(&made->rgba[(size_t(y) * made->w + x0) * 4], &art[(size_t(y) * made->w + x0) * 4],
++                            size_t(x1 - x0) * 4);
++            }
++          } else if (std::any_of(e->rects.begin(), e->rects.end(), [](const Rect& r) { return r.flags & kRedrawn; })) {
++            REXKRNL_WARN("ORNATIVE HUD: no redrawn art {}x{} for {:016X} ({}) in the hud folder beside outrun.exe "
++                         "(file {} bytes, decoded {}x{}); enlarged only", made->w, made->h, e->hash, e->name, png_bytes, aw, ah);
++          }
++          // A light logo on a dark disc (the dial's emblem, not redrawn): its
++          // enlarged brightness is re-cut into crisp edges, a light shape over the
++          // redrawn dial's disc colour.
++          for (const Rect& r : e->rects) {
++            if (!(r.flags & kLogo)) continue;
+           const uint32_t x0 = std::min(r.x * k, made->w), y0 = std::min(r.y * k, made->h);
+           const uint32_t x1 = std::min((r.x + r.w) * k, made->w), y1 = std::min((r.y + r.h) * k, made->h);
+           // Brightness (over black), blurred by 0.3 texel so the 18 x 21 texel
+@@ -4340,14 +4391,15 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+         }
+       }
+     }
++    }
+   }
+   if (mode != 3 && !made->rgba.empty()) bleed(made->rgba, made->w, made->h);
+   std::lock_guard<std::mutex> lock(g_cache_mutex);
+-  g_building.erase(cache_key(e.hash, mode));
++  g_building.erase(cache_key(cache_hash, mode));
+   if (made->rgba.empty()) return;  // (not decodable: the game's own stays)
+-  REXKRNL_INFO("ORNATIVE HUD texture {:016X} ({}) for mode {}: {}x{} in {:.0f} ms", e.hash, e.name, mode, made->w,
+-               made->h, now_ms() - t0);
+-  g_cache[cache_key(e.hash, mode)] = std::move(made);
++  REXKRNL_INFO("ORNATIVE HUD texture {:016X} ({}) for mode {}: {}x{} in {:.0f} ms", cache_hash,
++               e ? e->name : "dynamic", mode, made->w, made->h, now_ms() - t0);
++  g_cache[cache_key(cache_hash, mode)] = std::move(made);
  }
  
-+void build_dynamic(uint64_t hash, std::array<uint32_t, 6> f, uint32_t addr, int mode) {
-+  const double t0 = now_ms();
-+  auto made = std::make_shared<Made>();
-+  uint32_t w = 0, h = 0;
-+  std::vector<uint8_t> base;
-+  if (decode_base(f.data(), addr, base, w, h)) {
-+    const uint32_t k = scale_for(w, h);
-+    if (k >= 2) {
-+      made->rgba = enlarge(base, w, h, k, 1.1f);
-+      made->w = w * k;
-+      made->h = h * k;
-+      bleed(made->rgba, made->w, made->h);
-+    }
-+  }
-+  std::lock_guard<std::mutex> lock(g_cache_mutex);
-+  g_building.erase(cache_key(hash, mode));
-+  if (made->rgba.empty()) return;
-+  REXKRNL_INFO("ORNATIVE HUD dynamic texture {:016X} for mode {}: {}x{} in {:.0f} ms", hash, mode, made->w,
-+               made->h, now_ms() - t0);
-+  g_cache[cache_key(hash, mode)] = std::move(made);
-+}
-+
  // Prepares a HUD texture for the current mode; false for other textures.
- // `pending`: the mode's texture is still being made (the game's is prepared).
- bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, PreparedTexture& p, bool& pending) {
+@@ -4356,12 +4408,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
    pending = false;
    if (((f[5] >> 9) & 3) == 3) return false;
    const Texture* e = find(content);
@@ -448,7 +523,7 @@ index 5b856b6..632b223 100644
    const int m = mode();
 -  if (m != 0) {
 -    if (const auto made = cached(content, m)) {
-+  const int effective_m = dyn ? ((m == 1 || m == 2) ? 1 : 0) : m;
++  const int effective_m = dyn ? ((m == 1 || m == 2) ? m : 0) : m;
 +  if (effective_m != 0) {
 +    if (const auto made = cached(content, effective_m)) {
        uint32_t levels = 1;
@@ -457,7 +532,7 @@ index 5b856b6..632b223 100644
          while (std::max(made->w, made->h) >> levels) ++levels;
        fill_rgba_levels(p, made->rgba, made->w, made->h, levels);
        p.hud_mode = int8_t(m);
-@@ -4369,10 +4435,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4369,10 +4423,10 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
      }
      pending = true;
      std::lock_guard<std::mutex> lock(g_cache_mutex);
@@ -466,15 +541,11 @@ index 5b856b6..632b223 100644
        std::array<uint32_t, 6> ff;
        std::copy(f, f + 6, ff.begin());
 -      std::thread([e, ff, addr, m] { build(*e, ff, addr, m); }).detach();
-+      if (e) {
-+        std::thread([e, ff, addr, effective_m] { build(*e, ff, addr, effective_m); }).detach();
-+      } else {
-+        std::thread([content, ff, addr, effective_m] { build_dynamic(content, ff, addr, effective_m); }).detach();
-+      }
++      std::thread([e, content, ff, addr, effective_m] { build(e, content, ff, addr, effective_m); }).detach();
      }
    }
    prepare_texture(f, addr, tex, p);
-@@ -5059,7 +5129,14 @@ void bind_target() {
+@@ -5059,7 +5113,14 @@ void bind_target() {
    g.bound_h = g_scene_h;
  }
  
@@ -489,7 +560,7 @@ index 5b856b6..632b223 100644
    take_shader_ops();  // (every draw calls this before looking up its shaders)
    if (g.recording) return;
    if (g.frames == 300 || g.frames == 3600) {
-@@ -5191,7 +5268,7 @@ void set_common_state(uint32_t dev) {
+@@ -5191,7 +5252,7 @@ void set_common_state(uint32_t dev) {
    if (f[2] <= 0 || f[3] <= 0 || (g32(dev + 10572) & 0x3F) == 0) {
      f[0] = f[1] = 0; f[2] = float(kGuestW); f[3] = float(kGuestH); f[4] = 0; f[5] = 1;
    }
@@ -498,7 +569,7 @@ index 5b856b6..632b223 100644
    // Perfect Dark sets an inverted depth range (MinZ 1, MaxZ 0: reversed depth,
    // cleared to 0 and tested GREATER_EQUAL); GoldenEye's "MaxZ 1 if not above
    // MinZ" flattened all its depth to 1. Kept as given, within [0, 1].
-@@ -5206,8 +5283,9 @@ void set_common_state(uint32_t dev) {
+@@ -5206,8 +5267,9 @@ void set_common_state(uint32_t dev) {
      const uint32_t tl = g32(dev + kDevWindowScissorTL), br = g32(dev + kDevWindowScissorBR);
      const int32_t l = tl & 0x7FFF, t = (tl >> 16) & 0x7FFF, r = br & 0x7FFF, b = (br >> 16) & 0x7FFF;
      if (r > l && b > t) {
@@ -510,7 +581,7 @@ index 5b856b6..632b223 100644
      }
      g.cmd->setScissors(&scissor, 1);
    }
-@@ -5529,7 +5607,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
+@@ -5529,7 +5591,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
    d.cullMode = culled == 0 ? RenderCullMode::NONE
                 : (culled == 1) != ccw_front ? RenderCullMode::FRONT : RenderCullMode::BACK;
    d.depthBias = r.depth_bias;
@@ -519,7 +590,7 @@ index 5b856b6..632b223 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6145,28 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6129,28 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
@@ -548,7 +619,7 @@ index 5b856b6..632b223 100644
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -8799,8 +8899,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +8883,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -559,7 +630,7 @@ index 5b856b6..632b223 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -9106,21 +9206,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9190,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -588,7 +659,7 @@ index 5b856b6..632b223 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9224,7 +9324,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9308,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -597,7 +668,7 @@ index 5b856b6..632b223 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9481,8 @@ void close_open_query() {
+@@ -9381,6 +9465,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -606,7 +677,7 @@ index 5b856b6..632b223 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9508,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9492,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.
