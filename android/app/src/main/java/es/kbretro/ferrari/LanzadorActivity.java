@@ -66,6 +66,9 @@ public final class LanzadorActivity extends Activity {
         LinearLayout fila = new LinearLayout(this);
         fila.setOrientation(LinearLayout.HORIZONTAL);
         fila.setGravity(Gravity.CENTER);
+        fila.setClipChildren(false);
+        fila.setClipToPadding(false);
+        fila.setPadding(0, Estilo.dp(this, 12), 0, Estilo.dp(this, 10));
         int lado = Math.min(Estilo.dp(this, 96), Math.round(Math.min(r.width(), r.height()) * 0.22f));
         for (int i = 0; i < ICONOS.length; i++) {
             final int n = i;
@@ -92,6 +95,10 @@ public final class LanzadorActivity extends Activity {
         LinearLayout abajo = new LinearLayout(this);
         abajo.setOrientation(LinearLayout.VERTICAL);
         abajo.setGravity(Gravity.CENTER_HORIZONTAL);
+        abajo.setClipChildren(false);
+        abajo.setClipToPadding(false);
+        raiz.setClipChildren(false);
+        raiz.setClipToPadding(false);
         estado = Estilo.texto(this, "", 18, Estilo.TEXTO, true);
         estado.setShadowLayer(8, 0, 0, Estilo.MAGENTA);
         estado.setGravity(Gravity.CENTER);
