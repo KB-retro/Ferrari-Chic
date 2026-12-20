@@ -114,17 +114,6 @@ public final class OpcionesActivity extends Activity {
         Context c = this;
         switch (seccion) {
             case 0:
-                {
-                    java.util.Set<Integer> ok = Logros.desbloqueados(this);
-                    int pts = 0;
-                    for (Logros.Logro l : Logros.TODOS) if (ok.contains(l.id)) pts += l.puntos;
-                    android.widget.Button bl = Estilo.boton(this,
-                            "🏆  Logros de Xbox 360 (" + ok.size() + " / " + Logros.TODOS.length + " · " + pts + " G)", false);
-                    bl.setOnClickListener(v -> startActivity(new android.content.Intent(this, LogrosActivity.class)));
-                    LinearLayout.LayoutParams lpl = new LinearLayout.LayoutParams(-1, -2);
-                    lpl.bottomMargin = Estilo.dp(this, 8);
-                    filas.addView(bl, lpl);
-                }
                 fila("Contador de FPS", new String[] { "No", "Sí" }, new Valor() {
                     public int leer() { return Ajustes.leer(c, "show_fps", "false").equals("true") ? 1 : 0; }
                     public void poner(int v) { Ajustes.poner(c, "show_fps", v == 1 ? "true" : "false"); }

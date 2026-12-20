@@ -37,8 +37,8 @@ import java.util.zip.ZipInputStream;
  *  Calidad gráfica, Backup y Salir). Todo se maneja también con el mando. */
 public final class LanzadorActivity extends Activity {
     private static final int ELEGIR_PAQUETE = 1;
-    private static final String[] ICONOS = { "icono_jugar", "icono_opciones", "icono_graficos", "icono_backup", "icono_salir" };
-    private static final String[] NOMBRES = { "Jugar", "Opciones", "Calidad gráfica", "Backup de partidas", "Salir" };
+    private static final String[] ICONOS = { "icono_jugar", "icono_logros", "icono_opciones", "icono_graficos", "icono_backup", "icono_salir" };
+    private static final String[] NOMBRES = { "Jugar", "Logros", "Opciones", "Calidad gráfica", "Backup de partidas", "Salir" };
 
     private MediaPlayer bso;
     private TextView estado;
@@ -124,9 +124,10 @@ public final class LanzadorActivity extends Activity {
     private void pulsar(int n) {
         switch (n) {
             case 0: jugar(); break;
-            case 1: startActivity(new Intent(this, OpcionesActivity.class)); break;
-            case 2: startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, 1)); break;
-            case 3: startActivity(new Intent(this, BackupActivity.class)); break;
+            case 1: startActivity(new Intent(this, LogrosActivity.class)); break;
+            case 2: startActivity(new Intent(this, OpcionesActivity.class)); break;
+            case 3: startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, 1)); break;
+            case 4: startActivity(new Intent(this, BackupActivity.class)); break;
             default: finishAndRemoveTask(); break;
         }
     }

@@ -35,11 +35,9 @@ public final class LogrosActivity extends Activity {
         panel.setPadding(p, p, p, p);
 
         Set<Integer> ok = Logros.desbloqueados(this);
-        int puntos = 0;
-        for (Logros.Logro l : Logros.TODOS) if (ok.contains(l.id)) puntos += l.puntos;
 
         TextView titulo = Estilo.texto(this,
-                "Logros de Xbox 360  ·  " + ok.size() + " / " + Logros.TODOS.length + "  (" + puntos + " / 200 G)",
+                "Logros  ·  " + ok.size() + " / " + Logros.TODOS.length,
                 17, Estilo.TEXTO, true);
         titulo.setGravity(Gravity.CENTER);
         titulo.setShadowLayer(8, 0, 0, Estilo.MAGENTA);
@@ -88,7 +86,7 @@ public final class LogrosActivity extends Activity {
             fila.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
 
             TextView estado = Estilo.texto(this,
-                    (desbl ? "✓ " : "") + l.puntos + " G", 14,
+                    desbl ? "✓ Desbloqueado" : "Bloqueado", 13,
                     desbl ? Estilo.CIAN : Estilo.TENUE, true);
             estado.setPadding(Estilo.dp(this, 10), 0, 0, 0);
             fila.addView(estado);
