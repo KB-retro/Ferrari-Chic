@@ -541,6 +541,24 @@ index 5cb6299..772e90b 100644
    }
    if (!device_properties.geometryShader) {
      if (REXCVAR_GET(vulkan_require_geometry_shader)) {
+diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
+index e617ca3..818ec87 100644
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -529,7 +529,13 @@ X_RESULT MnkInputDriver::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibrat
+   if (!IsEnabled() || user_index != UserIndex()) {
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
++#if REX_PLATFORM_ANDROID
++  // Keyboards have no vibration motors; let InputSystem fall through to TouchInput.
++  (void)vibration;
++  return X_ERROR_FUNCTION_FAILED;
++#else
+   return X_ERROR_SUCCESS;
++#endif
+ }
+ 
+ X_RESULT MnkInputDriver::GetKeystroke(uint32_t user_index, uint32_t flags,
 diff --git a/src/input/sdl/sdl_input_driver.cpp b/src/input/sdl/sdl_input_driver.cpp
 index a1aaad8..ae9b88d 100644
 --- a/src/input/sdl/sdl_input_driver.cpp
