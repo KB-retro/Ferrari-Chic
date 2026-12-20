@@ -1,6 +1,9 @@
 package es.kbretro.ferrari;
 
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.os.Build;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -27,7 +30,15 @@ final class Vibracion {
         float escala = new float[] { 0f, 0.45f, 0.75f, 1f }[Math.min(3, nivel)];
         int amplitud = Math.max(1, Math.min(255, Math.round(fuerza / 65535f * 255f * escala)));
         try {
-            v.vibrate(VibrationEffect.createOneShot(120, amplitud));
+            VibrationEffect ef = VibrationEffect.createOneShot(120, amplitud);
+            if (Build.VERSION.SDK_INT >= 33) {
+                v.vibrate(ef, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA));
+            } else {
+                v.vibrate(ef, new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+            }
         } catch (RuntimeException ignored) {
         }
     }
