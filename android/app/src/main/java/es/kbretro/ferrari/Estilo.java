@@ -100,8 +100,9 @@ final class Estilo {
         return false;
     }
 
-    /** Pantalla completa, sin barras del sistema. */
+    /** Pantalla completa, sin barras del sistema y siempre en horizontal. */
     static void pantallaCompleta(android.app.Activity a) {
+        a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         android.view.Window w = a.getWindow();
         w.getDecorView().setDefaultFocusHighlightEnabled(false);
         w.setDecorFitsSystemWindows(false);

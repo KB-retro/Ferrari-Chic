@@ -30,6 +30,9 @@ public final class JuegoActivity extends SDLActivity {
     private long menuCerradoEn;
     private long iniciadoEn;
     private boolean salidaVoluntaria;
+    private boolean enOpciones;
+    private boolean juegoPausado;
+    private static final int REQ_OPCIONES = 100;
     private android.os.PerformanceHintManager.Session adpf;
     private final Handler adpfHandler = new Handler(Looper.getMainLooper());
 
@@ -106,6 +109,20 @@ public final class JuegoActivity extends SDLActivity {
 
     @Override protected String[] getArguments() { return new String[0]; }
 
+    @Override public void setRequestedOrientation(int requestedOrientation) {
+        super.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    @Override public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        super.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    private void pausarJuego(boolean p) {
+        if (juegoPausado == p) return;
+        juegoPausado = p;
+        try { Nativo.pausar(p); } catch (UnsatisfiedLinkError ignored) { }
+    }
+
     private void crearBotonMenu() {
         int lado = Estilo.dp(this, 42);
         botonMenu = new TextView(this);
@@ -141,7 +158,8 @@ public final class JuegoActivity extends SDLActivity {
         if (tactiles == null) return;
         if (isFinishing() || (menu != null && menu.isShowing())) return;
         if (android.os.SystemClock.uptimeMillis() - menuCerradoEn < 400) return;
-        tactiles.soltarTodo();
+        if (tactiles != null) tactiles.soltarTodo();
+        pausarJuego(true);
 
         LinearLayout caja = new LinearLayout(this);
         caja.setOrientation(LinearLayout.VERTICAL);
@@ -157,9 +175,15 @@ public final class JuegoActivity extends SDLActivity {
         int modo = Ajustes.controlesTactiles(this);
         String[] modos = { "Sin mando", "Siempre", "Nunca" };
         Button seguir = opcion(caja, "▶  Seguir jugando", true, () -> cerrarMenu(false));
-        opcion(caja, "⏸  Pausa del juego (START)", false, () -> {
-            cerrarMenu(false);
-            try { Nativo.pulsar(Nativo.START, 120); } catch (UnsatisfiedLinkError ignored) { }
+        opcion(caja, "⚙  Ajustes", false, () -> {
+            enOpciones = true;
+            if (menu != null) {
+                menu.setOnDismissListener(null);
+                menu.dismiss();
+                menu = null;
+            }
+            startActivityForResult(new Intent(this, OpcionesActivity.class)
+                    .putExtra(OpcionesActivity.EN_JUEGO, true), REQ_OPCIONES);
         });
         opcion(caja, "Controles táctiles: " + modos[modo], false, () -> {
             Ajustes.prefs(this).edit().putInt("tactiles", (modo + 1) % 3).apply();
@@ -185,6 +209,7 @@ public final class JuegoActivity extends SDLActivity {
         menu.setOnDismissListener(d -> {
             menu = null;
             menuCerradoEn = android.os.SystemClock.uptimeMillis();
+            if (!enOpciones) pausarJuego(false);
             Estilo.pantallaCompleta(this);
         });
         if (menu.getWindow() != null) menu.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
@@ -234,13 +259,46 @@ public final class JuegoActivity extends SDLActivity {
         return super.dispatchKeyEvent(e);
     }
 
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_OPCIONES) return;
+        enOpciones = false;
+        if (res == RESULT_OK && data != null) {
+            Ajustes.prefs(this).edit()
+                    .putInt("vibracion", data.getIntExtra("vibracion", 2))
+                    .putInt("tactiles", data.getIntExtra("tactiles", 0))
+                    .putInt("direccion", data.getIntExtra("direccion", 0))
+                    .putInt("opacidad", data.getIntExtra("opacidad", 60))
+                    .putInt("vibracion_tactil", data.getIntExtra("vibracion_tactil", 1))
+                    .putBoolean("sostenido", data.getBooleanExtra("sostenido", false))
+                    .apply();
+            if (Nativo.vibracion != null) Nativo.vibracion.nivel(Ajustes.vibracion(this));
+            if (tactiles != null) { tactiles.leerAjustes(); actualizarTactiles(); }
+            try { getWindow().setSustainedPerformanceMode(Ajustes.rendimientoSostenido(this)); }
+            catch (RuntimeException ignored) { }
+            if (data.getBooleanExtra("reiniciar", false)) {
+                salidaVoluntaria = true;
+                Errores.terminar(this);
+                startActivity(new Intent(this, LanzadorActivity.class)
+                        .putExtra("auto_jugar", true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                android.os.Process.killProcess(android.os.Process.myPid());
+                return;
+            }
+        }
+        menuCerradoEn = 0;
+        abrirMenu();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (tactiles != null) { tactiles.leerAjustes(); tactiles.reanudar(); actualizarTactiles(); }
+        if (menu == null && !enOpciones) pausarJuego(false);
         Estilo.pantallaCompleta(this);
     }
 
     @Override protected void onPause() {
+        pausarJuego(true);
         if (tactiles != null) tactiles.pausar();
         super.onPause();
     }

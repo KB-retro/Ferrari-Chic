@@ -242,7 +242,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..c94d04c 100644
+index 5b856b6..f96a7f5 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -154,23 +154,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
@@ -456,7 +456,22 @@ index 5b856b6..c94d04c 100644
      }
    }
    prepare_texture(f, addr, tex, p);
-@@ -5191,7 +5261,7 @@ void set_common_state(uint32_t dev) {
+@@ -5059,7 +5129,14 @@ void bind_target() {
+   g.bound_h = g_scene_h;
+ }
+ 
++#if defined(__ANDROID__)
++extern "C" void ferrari_wait_if_paused();
++#endif
++
+ void begin_frame() {
++#if defined(__ANDROID__)
++  ferrari_wait_if_paused();
++#endif
+   take_shader_ops();  // (every draw calls this before looking up its shaders)
+   if (g.recording) return;
+   if (g.frames == 300 || g.frames == 3600) {
+@@ -5191,7 +5268,7 @@ void set_common_state(uint32_t dev) {
    if (f[2] <= 0 || f[3] <= 0 || (g32(dev + 10572) & 0x3F) == 0) {
      f[0] = f[1] = 0; f[2] = float(kGuestW); f[3] = float(kGuestH); f[4] = 0; f[5] = 1;
    }
@@ -465,7 +480,7 @@ index 5b856b6..c94d04c 100644
    // Perfect Dark sets an inverted depth range (MinZ 1, MaxZ 0: reversed depth,
    // cleared to 0 and tested GREATER_EQUAL); GoldenEye's "MaxZ 1 if not above
    // MinZ" flattened all its depth to 1. Kept as given, within [0, 1].
-@@ -5206,8 +5276,9 @@ void set_common_state(uint32_t dev) {
+@@ -5206,8 +5283,9 @@ void set_common_state(uint32_t dev) {
      const uint32_t tl = g32(dev + kDevWindowScissorTL), br = g32(dev + kDevWindowScissorBR);
      const int32_t l = tl & 0x7FFF, t = (tl >> 16) & 0x7FFF, r = br & 0x7FFF, b = (br >> 16) & 0x7FFF;
      if (r > l && b > t) {
@@ -477,7 +492,7 @@ index 5b856b6..c94d04c 100644
      }
      g.cmd->setScissors(&scissor, 1);
    }
-@@ -5529,7 +5600,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
+@@ -5529,7 +5607,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
    d.cullMode = culled == 0 ? RenderCullMode::NONE
                 : (culled == 1) != ccw_front ? RenderCullMode::FRONT : RenderCullMode::BACK;
    d.depthBias = r.depth_bias;
@@ -486,7 +501,7 @@ index 5b856b6..c94d04c 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6138,20 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6145,20 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
@@ -507,7 +522,7 @@ index 5b856b6..c94d04c 100644
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -8799,8 +8884,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +8891,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -518,7 +533,7 @@ index 5b856b6..c94d04c 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -9106,21 +9191,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9198,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -547,7 +562,7 @@ index 5b856b6..c94d04c 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9224,7 +9309,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9316,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -556,7 +571,7 @@ index 5b856b6..c94d04c 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9466,8 @@ void close_open_query() {
+@@ -9381,6 +9473,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -565,7 +580,7 @@ index 5b856b6..c94d04c 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9493,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9500,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.

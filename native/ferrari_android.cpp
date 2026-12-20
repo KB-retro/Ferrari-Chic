@@ -15,12 +15,17 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <memory>
+#include <mutex>
 
+#include <rex/audio/audio_system.h>
 #include <rex/cvar.h>
 #include <rex/input/input.h>
 #include <rex/input/input_driver.h>
+#include <rex/runtime.h>
+#include <rex/system/kernel_state.h>
 
 #if !OUTRUN_HAS_NATIVE
 REXCVAR_DEFINE_BOOL(gpu_native, false, "GPU",
@@ -48,6 +53,9 @@ std::atomic<uint32_t> g_brake{0};     // 0..255
 std::atomic<uint32_t> g_pulse{0};     // botones que se sueltan solos
 std::atomic<int64_t> g_pulse_until{0};
 std::atomic<uint32_t> g_packet{0};
+std::atomic<bool> g_paused{false};
+std::mutex g_pause_mutex;
+std::condition_variable g_pause_cv;
 
 JavaVM* g_vm = nullptr;
 jclass g_nativo = nullptr;
@@ -139,6 +147,12 @@ class TouchInput final : public rex::input::InputDriver {
 
 }  // namespace
 
+extern "C" void ferrari_wait_if_paused() {
+  if (!g_paused.load(std::memory_order_acquire)) return;
+  std::unique_lock<std::mutex> lock(g_pause_mutex);
+  g_pause_cv.wait(lock, [] { return !g_paused.load(std::memory_order_acquire); });
+}
+
 namespace ferrari {
 std::unique_ptr<rex::input::InputDriver> CreateTouchInput() {
   return std::make_unique<TouchInput>();
@@ -182,6 +196,32 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_pulsar(JNIEnv*, jclass, ji
   g_pulse_until.store(NowMs() + std::max(ms, 30), std::memory_order_relaxed);
   g_pulse.store(static_cast<uint32_t>(buttons) & 0xFFFF, std::memory_order_release);
   g_packet.fetch_add(1, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_pausar(JNIEnv*, jclass,
+                                                            jboolean pausar) {
+  const bool p = (pausar == JNI_TRUE);
+  if (p) {
+    g_buttons.store(0, std::memory_order_relaxed);
+    g_pulse.store(0, std::memory_order_relaxed);
+    g_gas.store(0, std::memory_order_relaxed);
+    g_brake.store(0, std::memory_order_relaxed);
+    g_steer.store(0, std::memory_order_relaxed);
+    Vibrar(0, 0);
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_pause_mutex);
+    g_paused.store(p, std::memory_order_release);
+  }
+  if (!p) g_pause_cv.notify_all();
+  if (auto* ks = rex::system::kernel_state()) {
+    if (auto* emu = ks->emulator()) {
+      if (auto* audio = static_cast<rex::audio::AudioSystem*>(emu->audio_system())) {
+        if (p) audio->Pause();
+        else audio->Resume();
+      }
+    }
+  }
 }
 
 JNIEXPORT jboolean JNICALL Java_es_kbretro_ferrari_Nativo_decodificarXma(

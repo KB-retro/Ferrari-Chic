@@ -18,10 +18,13 @@ import android.widget.TextView;
  *  sección y Ⓑ vuelve. «Calidad gráfica» abre directamente la sección Imagen. */
 public final class OpcionesActivity extends Activity {
     static final String SECCION = "seccion";
+    static final String EN_JUEGO = "en_juego";
     private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Rendimiento", "Créditos" };
 
     private int seccion;
-    private LinearLayout pestanas, filas;
+    private boolean enJuego, necesitaReinicio, reiniciarAlSalir;
+    private LinearLayout pestanas, filas, barraReinicio;
+    private TextView avisoReinicio;
 
     /** Una fila «nombre  ◀ valor ▶». */
     private interface Valor { int leer(); void poner(int v); }
@@ -30,6 +33,7 @@ public final class OpcionesActivity extends Activity {
         super.onCreate(b);
         try { Ajustes.prepararToml(this); } catch (java.io.IOException ignored) { }
         seccion = getIntent().getIntExtra(SECCION, 0);
+        enJuego = getIntent().getBooleanExtra(EN_JUEGO, false);
 
         FrameLayout raiz = new FrameLayout(this);
         ImageView fondo = new ImageView(this);
@@ -62,6 +66,27 @@ public final class OpcionesActivity extends Activity {
         LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);
         lpd.topMargin = Estilo.dp(this, 10);
         panel.addView(desplazar, lpd);
+        if (enJuego) {
+            barraReinicio = new LinearLayout(this);
+            barraReinicio.setOrientation(LinearLayout.HORIZONTAL);
+            barraReinicio.setGravity(Gravity.CENTER_VERTICAL);
+            barraReinicio.setBackground(Estilo.fondo(this, Color.argb(170, 90, 40, 20), 10));
+            int bp = Estilo.dp(this, 8);
+            barraReinicio.setPadding(bp * 2, bp, bp, bp);
+            avisoReinicio = Estilo.texto(this, "⚠ Para aplicar los cambios hace falta reiniciar el juego.", 13, Estilo.NARANJA, true);
+            barraReinicio.addView(avisoReinicio, new LinearLayout.LayoutParams(0, -2, 1f));
+            android.widget.Button btnR = Estilo.boton(this, "↻ Reiniciar ahora", true);
+            btnR.setOnClickListener(v -> {
+                reiniciarAlSalir = true;
+                finish();
+            });
+            barraReinicio.addView(btnR);
+            barraReinicio.setVisibility(View.GONE);
+            LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(-1, -2);
+            lpb.topMargin = Estilo.dp(this, 6);
+            lpb.bottomMargin = Estilo.dp(this, 6);
+            panel.addView(barraReinicio, lpb);
+        }
         TextView ayuda = Estilo.texto(this, "Ⓐ / ◀ ▶ cambiar  ·  L1 / R1 sección  ·  Ⓑ volver", 12, Estilo.TENUE, false);
         ayuda.setGravity(Gravity.CENTER);
         panel.addView(ayuda);
@@ -129,6 +154,7 @@ public final class OpcionesActivity extends Activity {
                         String[] scales = { "1", "1", "1", "1", "2", "3" };
                         Ajustes.poner(c, "gpu_native_scale_pct", pcts[v]);
                         Ajustes.poner(c, "resolution_scale", scales[v]);
+                        marcarReinicio();
                     }
                 });
                 toml("Relación de aspecto", "outrun_aspect_ratio", new String[] { "16:9", "4:3" },
@@ -190,7 +216,10 @@ public final class OpcionesActivity extends Activity {
                 for (int i = 0; i < valores.length; i++) if (valores[i].equals(v)) return i;
                 return 0;
             }
-            public void poner(int v) { Ajustes.poner(c, clave, valores[v]); }
+            public void poner(int v) {
+                Ajustes.poner(c, clave, valores[v]);
+                marcarReinicio();
+            }
         });
     }
 
@@ -239,10 +268,12 @@ public final class OpcionesActivity extends Activity {
                 case 0:
                     e.remove("musica").remove("vibracion");
                     Ajustes.poner(this, "outrun_audio_initial_volume", "true");
+                    marcarReinicio();
                     break;
                 case 1:
                     e.remove("renderizador");
                     Ajustes.aplicarPerfilRecomendado(this);
+                    marcarReinicio();
                     break;
                 case 2: e.remove("tactiles").remove("direccion").remove("opacidad").remove("vibracion_tactil"); break;
                 case 3: e.remove("sostenido"); break;
@@ -282,6 +313,28 @@ public final class OpcionesActivity extends Activity {
             return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    private void marcarReinicio() {
+        necesitaReinicio = true;
+        if (barraReinicio != null) barraReinicio.setVisibility(View.VISIBLE);
+    }
+
+    private void prepararResultado(boolean reiniciar) {
+        android.content.Intent res = new android.content.Intent();
+        res.putExtra("reiniciar", reiniciar);
+        res.putExtra("vibracion", Ajustes.vibracion(this));
+        res.putExtra("tactiles", Ajustes.controlesTactiles(this));
+        res.putExtra("direccion", Ajustes.direccion(this));
+        res.putExtra("opacidad", Ajustes.opacidad(this));
+        res.putExtra("vibracion_tactil", Ajustes.vibracionTactil(this));
+        res.putExtra("sostenido", Ajustes.rendimientoSostenido(this));
+        setResult(RESULT_OK, res);
+    }
+
+    @Override public void finish() {
+        if (enJuego) prepararResultado(reiniciarAlSalir);
+        super.finish();
     }
 
     @Override public void onWindowFocusChanged(boolean tiene) {

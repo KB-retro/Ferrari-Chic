@@ -114,6 +114,7 @@ public final class LanzadorActivity extends Activity {
         Errores.avisar(this);
         // El APK lleva el juego: se deja copiado nada más abrir la primera vez.
         if (!Ajustes.juegoImportado(this) && apkTraeJuego()) copiarJuegoDelApk(false);
+        if (getIntent().getBooleanExtra("auto_jugar", false)) jugar();
     }
 
     private int recurso(String nombre) {
