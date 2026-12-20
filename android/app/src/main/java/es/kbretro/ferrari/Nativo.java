@@ -20,12 +20,21 @@ final class Nativo {
     /** Decodifica una pista .xma del juego a .wav para reproducirla en el lanzador. */
     static native boolean decodificarXma(String xmaPath, String wavPath);
 
+    interface LogroOyente { void alDesbloquear(int id); }
     static volatile Vibracion vibracion;
+    static volatile LogroOyente logroOyente;
 
     /** Llamado desde el juego (hilo nativo): fuerza de los dos motores, 0..65535. */
     @SuppressWarnings("unused")
     static void vibrar(int izquierda, int derecha) {
         Vibracion v = vibracion;
         if (v != null) v.motores(izquierda, derecha);
+    }
+
+    /** Llamado desde el juego (hilo nativo) al desbloquear un logro de Xbox 360. */
+    @SuppressWarnings("unused")
+    static void logro(int id) {
+        LogroOyente o = logroOyente;
+        if (o != null) o.alDesbloquear(id);
     }
 }

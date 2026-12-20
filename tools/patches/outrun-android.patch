@@ -1346,7 +1346,7 @@ index 6f55fe0..b284b7b 100644
             << "outrun_window_resolution = " << values[3] << '\n'
             << "outrun_present_filter = " << values[4] << '\n'
 diff --git a/src/portable_app.h b/src/portable_app.h
-index 2b089ef..6d936ea 100644
+index 2b089ef..aa68cd6 100644
 --- a/src/portable_app.h
 +++ b/src/portable_app.h
 @@ -19,6 +19,7 @@
@@ -1357,17 +1357,33 @@ index 2b089ef..6d936ea 100644
  #include <filesystem>
  #include <string>
  #include "win32_compat.h"
-@@ -26,6 +27,9 @@
+@@ -26,6 +27,11 @@
  namespace outrun { bool PlumeVulkanUsable(std::string* detail); }  // native_gpu.cpp
  #endif
  REXCVAR_DECLARE(bool,outrun_runtime_shortcuts);
 +#if defined(__ANDROID__)
 +namespace ferrari { std::unique_ptr<rex::input::InputDriver> CreateTouchInput(); }
++extern "C" void ferrari_notify_achievement(uint32_t id);
++#include <rex/system/kernel_state.h>
 +#endif
  
  class OutrunPortableApp : public rex::ReXApp {
   public:
-@@ -141,14 +145,26 @@ class OutrunPortableApp : public rex::ReXApp {
+@@ -68,6 +74,13 @@ class OutrunPortableApp : public rex::ReXApp {
+     outrun::exit_game::Initialize(window());
+     outrun::pc_menu::InitializePrototype(runtime(), window());
+     outrun::player_log::Startup(runtime(), window(), imgui_drawer());
++#if defined(__ANDROID__)
++    if (auto* ks = rex::system::kernel_state()) {
++      ks->achievements().RegisterNotificationCallback([](const rex::system::AchievementEvent& ev) {
++        ferrari_notify_achievement(ev.achievement.id);
++      });
++    }
++#endif
+   }
+   void OnShutdown() override {
+     outrun::multiplayer::Shutdown();
+@@ -141,14 +154,26 @@ class OutrunPortableApp : public rex::ReXApp {
        if (pad->Setup() == 0) input->AddDriver(std::move(pad));
        auto keyboard = std::make_unique<rex::input::OutrunKeyboardInput>();
        if (keyboard->Setup() == 0) input->AddDriver(std::move(keyboard));

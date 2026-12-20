@@ -60,6 +60,7 @@ std::atomic<bool> g_auto_gas{false};
 JavaVM* g_vm = nullptr;
 jclass g_nativo = nullptr;
 jmethodID g_vibrar = nullptr;
+jmethodID g_logro = nullptr;
 
 int64_t NowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -76,6 +77,19 @@ void Vibrar(int left, int right) {
     attached = true;
   }
   env->CallStaticVoidMethod(g_nativo, g_vibrar, left, right);
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  if (attached) g_vm->DetachCurrentThread();
+}
+
+extern "C" void ferrari_notify_achievement(uint32_t id) {
+  if (!g_vm || !g_nativo || !g_logro) return;
+  JNIEnv* env = nullptr;
+  bool attached = false;
+  if (g_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+    if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+    attached = true;
+  }
+  env->CallStaticVoidMethod(g_nativo, g_logro, static_cast<jint>(id));
   if (env->ExceptionCheck()) env->ExceptionClear();
   if (attached) g_vm->DetachCurrentThread();
 }
@@ -170,6 +184,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
   if (local) {
     g_nativo = static_cast<jclass>(env->NewGlobalRef(local));
     g_vibrar = env->GetStaticMethodID(g_nativo, "vibrar", "(II)V");
+    g_logro = env->GetStaticMethodID(g_nativo, "logro", "(I)V");
     env->DeleteLocalRef(local);
   }
   if (env->ExceptionCheck()) env->ExceptionClear();
@@ -228,7 +243,7 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_ajustar(JNIEnv* env, jclas
     if (std::strcmp(k, "outrun_cheat_gas") == 0) {
       g_auto_gas.store(std::strcmp(v, "true") == 0, std::memory_order_relaxed);
     } else if (std::strcmp(k, "outrun_cheat_speed") == 0) {
-      const double spd = std::clamp(std::atof(v), 1.0, 2.0);
+      const double spd = std::clamp(std::atof(v), 0.5, 2.0);
       rex::chrono::Clock::set_guest_time_scalar(spd);
     } else {
       rex::cvar::SetFlagByName(k, v);

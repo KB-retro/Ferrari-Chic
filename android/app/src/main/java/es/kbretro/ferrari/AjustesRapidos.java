@@ -242,11 +242,11 @@ final class AjustesRapidos {
                         Nativo.ajustar("outrun_cheat_gas", v == 1 ? "true" : "false");
                     }
                 });
-                fila("Velocidad del juego", new String[] { "1x (Normal)", "1.25x", "1.5x", "2x" }, new Valor() {
-                    public int leer() { return Ajustes.prefs(c).getInt("truco_vel", 0); }
+                fila("Velocidad del juego", new String[] { "0.5x (Lento)", "0.75x", "1x (Normal)", "1.25x", "1.5x", "2x (Turbo)" }, new Valor() {
+                    public int leer() { return Ajustes.prefs(c).getInt("truco_vel", 2); }
                     public void poner(int v) {
                         Ajustes.prefs(c).edit().putInt("truco_vel", v).apply();
-                        String[] s = { "1.0", "1.25", "1.5", "2.0" };
+                        String[] s = { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" };
                         Nativo.ajustar("outrun_cheat_speed", s[v]);
                     }
                 });

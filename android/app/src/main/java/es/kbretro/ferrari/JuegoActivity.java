@@ -63,10 +63,13 @@ public final class JuegoActivity extends SDLActivity {
         elegirFrecuencia();
         Nativo.vibracion = new Vibracion(this);
         Nativo.vibracion.nivel(Ajustes.vibracion(this));
+        Nativo.logroOyente = id -> runOnUiThread(() -> mostrarLogro(id));
         try {
             if (Ajustes.prefs(this).getBoolean("truco_gas", false)) Nativo.ajustar("outrun_cheat_gas", "true");
-            int tv = Ajustes.prefs(this).getInt("truco_vel", 0);
-            if (tv > 0 && tv <= 3) Nativo.ajustar("outrun_cheat_speed", new String[] { "1.0", "1.25", "1.5", "2.0" }[tv]);
+            int tv = Ajustes.prefs(this).getInt("truco_vel", 2);
+            if (tv >= 0 && tv <= 5 && tv != 2) {
+                Nativo.ajustar("outrun_cheat_speed", new String[] { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" }[tv]);
+            }
         } catch (UnsatisfiedLinkError ignored) { }
         iniciarAdpf();
 
@@ -293,6 +296,7 @@ public final class JuegoActivity extends SDLActivity {
             adpf = null;
         }
         Nativo.vibracion = null;
+        Nativo.logroOyente = null;
         boolean fin = isFinishing();
         if (fin && (salidaVoluntaria || android.os.SystemClock.uptimeMillis() - iniciadoEn >= 5000)) {
             Errores.terminar(this);
@@ -346,6 +350,47 @@ public final class JuegoActivity extends SDLActivity {
         int[] r = new int[Math.min(lista.size(), 24)];
         for (int i = 0; i < r.length; i++) r[i] = lista.get(i);
         return r;
+    }
+
+    private void mostrarLogro(int id) {
+        if (mLayout == null || isFinishing()) return;
+        Logros.Logro l = Logros.buscar(id);
+        if (l == null) return;
+        LinearLayout toast = new LinearLayout(this);
+        toast.setOrientation(LinearLayout.HORIZONTAL);
+        toast.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(235, 16, 14, 34));
+        bg.setCornerRadius(Estilo.dp(this, 18));
+        bg.setStroke(Estilo.dp(this, 2), Estilo.CIAN);
+        toast.setBackground(bg);
+        int p = Estilo.dp(this, 10);
+        toast.setPadding(p * 2, p, p * 2, p);
+
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        android.graphics.Bitmap bmp = Logros.iconoBitmap(this, l);
+        if (bmp != null) iv.setImageBitmap(bmp);
+        int tam = Estilo.dp(this, 36);
+        LinearLayout.LayoutParams lpi = new LinearLayout.LayoutParams(tam, tam);
+        lpi.rightMargin = Estilo.dp(this, 10);
+        toast.addView(iv, lpi);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(Estilo.texto(this, "🏆 Logro desbloqueado  ·  +" + l.puntos + " G", 12, Estilo.CIAN, true));
+        col.addView(Estilo.texto(this, l.titulo, 14, Estilo.TEXTO, true));
+        toast.addView(col);
+
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(-2, -2);
+        lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        lp.addRule(RelativeLayout.CENTER_HORIZONTAL);
+        lp.topMargin = Estilo.dp(this, 20);
+        toast.setAlpha(0f);
+        toast.setTranslationY(-Estilo.dp(this, 24));
+        mLayout.addView(toast, lp);
+        toast.animate().alpha(1f).translationY(0f).setDuration(260).withEndAction(() ->
+                adpfHandler.postDelayed(() -> toast.animate().alpha(0f).translationY(-Estilo.dp(this, 24))
+                        .setDuration(300).withEndAction(() -> mLayout.removeView(toast)).start(), 3800)).start();
     }
 
     @Override public void onWindowFocusChanged(boolean tiene) {
