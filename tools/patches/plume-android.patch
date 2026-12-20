@@ -1,5 +1,5 @@
 diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
-index a0bdb81..a140bd0 100644
+index a0bdb81..0a762b5 100644
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
 @@ -91,6 +91,8 @@ namespace plume {
@@ -11,7 +11,197 @@ index a0bdb81..a140bd0 100644
          VK_KHR_PRESENT_ID_EXTENSION_NAME,
          VK_KHR_PRESENT_WAIT_EXTENSION_NAME,
          VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME,
-@@ -3867,16 +3869,17 @@ namespace plume {
+@@ -2649,7 +2651,11 @@ namespace plume {
+ 
+         if (desc.depthAttachment != nullptr || desc.depthAttachmentView != nullptr) {
+             subpass.pDepthStencilAttachment = &depthReference;
++            hasDepthAttachment = true;
++            baseDepthReference = depthReference;
+         }
++        baseAttachments = attachments;
++        baseColorReferences = colorReferences;
+ 
+         VkRenderPassCreateInfo passInfo = {};
+         passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+@@ -2681,6 +2687,12 @@ namespace plume {
+     }
+ 
+     VulkanFramebuffer::~VulkanFramebuffer() {
++        for (const auto &entry : clearRenderPasses) {
++            if (entry.second != VK_NULL_HANDLE) {
++                vkDestroyRenderPass(device->vk, entry.second, nullptr);
++            }
++        }
++
+         if (vk != VK_NULL_HANDLE) {
+             vkDestroyFramebuffer(device->vk, vk, nullptr);
+         }
+@@ -2690,6 +2702,57 @@ namespace plume {
+         }
+     }
+ 
++    VkRenderPass VulkanFramebuffer::getRenderPassForClear(uint32_t clearMask) const {
++        if (clearMask == 0) {
++            return renderPass;
++        }
++
++        std::lock_guard<std::mutex> lock(clearRenderPassMutex);
++        auto it = clearRenderPasses.find(clearMask);
++        if (it != clearRenderPasses.end()) {
++            return it->second;
++        }
++
++        std::vector<VkAttachmentDescription> attachments = baseAttachments;
++        const uint32_t colorCount = uint32_t(baseColorReferences.size());
++        for (uint32_t i = 0; i < colorCount && i < 8; i++) {
++            if (clearMask & (1u << i)) {
++                attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
++            }
++        }
++        if (hasDepthAttachment && colorCount < attachments.size()) {
++            VkAttachmentDescription &depthAtt = attachments[colorCount];
++            if (clearMask & (1u << 8)) {
++                depthAtt.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
++            }
++            if (clearMask & (1u << 9)) {
++                depthAtt.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
++            }
++        }
++
++        VkSubpassDescription subpass = {};
++        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
++        subpass.pColorAttachments = !baseColorReferences.empty() ? baseColorReferences.data() : nullptr;
++        subpass.colorAttachmentCount = colorCount;
++        if (hasDepthAttachment) {
++            subpass.pDepthStencilAttachment = &baseDepthReference;
++        }
++
++        VkRenderPassCreateInfo passInfo = {};
++        passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
++        passInfo.pAttachments = attachments.data();
++        passInfo.attachmentCount = uint32_t(attachments.size());
++        passInfo.pSubpasses = &subpass;
++        passInfo.subpassCount = 1;
++
++        VkRenderPass rp = VK_NULL_HANDLE;
++        if (vkCreateRenderPass(device->vk, &passInfo, nullptr, &rp) != VK_SUCCESS) {
++            return renderPass;
++        }
++        clearRenderPasses[clearMask] = rp;
++        return rp;
++    }
++
+     uint32_t VulkanFramebuffer::getWidth() const {
+         return width;
+     }
+@@ -2826,6 +2889,7 @@ namespace plume {
+     }
+ 
+     void VulkanCommandList::begin() {
++        pendingClearMask = 0;
+         vkResetCommandBuffer(vk, 0);
+ 
+         VkCommandBufferBeginInfo beginInfo = {};
+@@ -3130,15 +3194,15 @@ namespace plume {
+     }
+ 
+     void VulkanCommandList::setFramebuffer(const RenderFramebuffer *framebuffer) {
+-        endActiveRenderPass();
+-
+-        if (framebuffer != nullptr) {
+-            const VulkanFramebuffer *interfaceFramebuffer = static_cast<const VulkanFramebuffer *>(framebuffer);
+-            targetFramebuffer = interfaceFramebuffer;
+-        }
+-        else {
+-            targetFramebuffer = nullptr;
++        const VulkanFramebuffer *interfaceFramebuffer = framebuffer != nullptr
++            ? static_cast<const VulkanFramebuffer *>(framebuffer)
++            : nullptr;
++        if (interfaceFramebuffer == targetFramebuffer) {
++            return;
+         }
++
++        endActiveRenderPass();
++        targetFramebuffer = interfaceFramebuffer;
+     }
+ 
+     void VulkanCommandList::setDepthBias(float depthBias, float depthBiasClamp, float slopeScaledDepthBias) {
+@@ -3177,6 +3241,15 @@ namespace plume {
+         assert(attachmentIndex < targetFramebuffer->colorAttachments.size());
+         assert((clearRectsCount == 0) || (clearRects != nullptr));
+ 
++        if (activeRenderPass == VK_NULL_HANDLE && clearRectsCount == 0 && attachmentIndex < 8) {
++            pendingClearMask |= (1u << attachmentIndex);
++            pendingColorClearValues[attachmentIndex].float32[0] = colorValue.r;
++            pendingColorClearValues[attachmentIndex].float32[1] = colorValue.g;
++            pendingColorClearValues[attachmentIndex].float32[2] = colorValue.b;
++            pendingColorClearValues[attachmentIndex].float32[3] = colorValue.a;
++            return;
++        }
++
+         checkActiveRenderPass();
+ 
+         thread_local std::vector<VkClearRect> rectVector;
+@@ -3197,6 +3270,18 @@ namespace plume {
+         assert(targetFramebuffer != nullptr);
+         assert((clearRectsCount == 0) || (clearRects != nullptr));
+ 
++        if (activeRenderPass == VK_NULL_HANDLE && clearRectsCount == 0) {
++            if (clearDepth) {
++                pendingClearMask |= (1u << 8);
++                pendingDepthStencilClearValue.depth = depthValue;
++            }
++            if (clearStencil) {
++                pendingClearMask |= (1u << 9);
++                pendingDepthStencilClearValue.stencil = stencilValue;
++            }
++            return;
++        }
++
+         checkActiveRenderPass();
+ 
+         thread_local std::vector<VkClearRect> rectVector;
+@@ -3503,18 +3588,37 @@ namespace plume {
+         assert(targetFramebuffer != nullptr);
+         
+         if (activeRenderPass == VK_NULL_HANDLE) {
++            VkRenderPass rp = targetFramebuffer->getRenderPassForClear(pendingClearMask);
++            std::array<VkClearValue, 9> clearValues{};
++            uint32_t clearCount = 0;
++            if (pendingClearMask != 0 && rp != targetFramebuffer->renderPass) {
++                const uint32_t colorCount = uint32_t(targetFramebuffer->baseColorReferences.size());
++                for (uint32_t i = 0; i < colorCount && i < 8; i++) {
++                    clearValues[clearCount++].color = pendingColorClearValues[i];
++                }
++                if (targetFramebuffer->hasDepthAttachment && clearCount < clearValues.size()) {
++                    clearValues[clearCount++].depthStencil = pendingDepthStencilClearValue;
++                }
++            }
++            pendingClearMask = 0;
++
+             VkRenderPassBeginInfo beginInfo = {};
+             beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+-            beginInfo.renderPass = targetFramebuffer->renderPass;
++            beginInfo.renderPass = rp;
+             beginInfo.framebuffer = targetFramebuffer->vk;
+             beginInfo.renderArea.extent.width = targetFramebuffer->width;
+             beginInfo.renderArea.extent.height = targetFramebuffer->height;
++            beginInfo.clearValueCount = clearCount;
++            beginInfo.pClearValues = clearCount > 0 ? clearValues.data() : nullptr;
+             vkCmdBeginRenderPass(vk, &beginInfo, VkSubpassContents::VK_SUBPASS_CONTENTS_INLINE);
+-            activeRenderPass = targetFramebuffer->renderPass;
++            activeRenderPass = rp;
+         }
+     }
+ 
+     void VulkanCommandList::endActiveRenderPass() {
++        if (pendingClearMask != 0 && activeRenderPass == VK_NULL_HANDLE && targetFramebuffer != nullptr) {
++            checkActiveRenderPass();
++        }
+         if (activeRenderPass != VK_NULL_HANDLE) {
+             if (beforeEndRenderPass != nullptr) {
+                 beforeEndRenderPass(this);
+@@ -3867,16 +3971,17 @@ namespace plume {
          vkGetPhysicalDeviceProperties(physicalDevice, &physicalDeviceProperties);
  
          // Check for supported features.
@@ -31,7 +221,7 @@ index a0bdb81..a140bd0 100644
          if (scalarBlockLayoutFound) {
              layoutFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
              layoutFeatures.pNext = featuresChain;
-@@ -3905,7 +3908,7 @@ namespace plume {
+@@ -3905,7 +4010,7 @@ namespace plume {
          }
  
          VkPhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeatures = {};
@@ -40,3 +230,45 @@ index a0bdb81..a140bd0 100644
          if (bufferDeviceAddressFound) {
              bufferDeviceAddressFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
              bufferDeviceAddressFeatures.pNext = featuresChain;
+diff --git a/plume_vulkan.h b/plume_vulkan.h
+index 0991cb8..e1fedae 100644
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -9,6 +9,7 @@
+ 
+ #include "plume_render_interface.h"
+ 
++#include <array>
+ #include <mutex>
+ #include <set>
+ #include <unordered_map>
+@@ -273,12 +274,19 @@ namespace plume {
+         bool depthAttachmentReadOnly = false;
+         uint32_t width = 0;
+         uint32_t height = 0;
++        std::vector<VkAttachmentDescription> baseAttachments;
++        std::vector<VkAttachmentReference> baseColorReferences;
++        VkAttachmentReference baseDepthReference = {};
++        bool hasDepthAttachment = false;
++        mutable std::mutex clearRenderPassMutex;
++        mutable std::unordered_map<uint32_t, VkRenderPass> clearRenderPasses;
+ 
+         VulkanFramebuffer(VulkanDevice *device, const RenderFramebufferDesc &desc);
+         ~VulkanFramebuffer() override;
+         uint32_t getWidth() const override;
+         uint32_t getHeight() const override;
+         bool contains(const VulkanTexture *attachment) const;
++        VkRenderPass getRenderPassForClear(uint32_t clearMask) const;
+     };
+ 
+     struct VulkanQueryPool : RenderQueryPool {
+@@ -302,6 +310,9 @@ namespace plume {
+         const VulkanPipelineLayout *activeGraphicsPipelineLayout = nullptr;
+         const VulkanPipelineLayout *activeRaytracingPipelineLayout = nullptr;
+         VkRenderPass activeRenderPass = VK_NULL_HANDLE;
++        uint32_t pendingClearMask = 0;
++        std::array<VkClearColorValue, 8> pendingColorClearValues{};
++        VkClearDepthStencilValue pendingDepthStencilClearValue = { 1.0f, 0 };
+         // Called just before a render pass instance ends (an application's
+         // queries that must end inside it).
+         void (*beforeEndRenderPass)(VulkanCommandList *commandList) = nullptr;
