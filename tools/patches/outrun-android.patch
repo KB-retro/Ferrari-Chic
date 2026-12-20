@@ -719,6 +719,18 @@ index 5b856b6..552d187 100644
    const uint32_t surface = g.guest_rt ? g.guest_rt : g.guest_depth;
    const float guest = surface ? float(1u << ((g32(surface + 24) >> 16) & 3)) : 1.0f;
    g_occ.factor[q] = guest / host;
+diff --git a/src/native_hud_table.h b/src/native_hud_table.h
+index 3f4030d..034fa80 100644
+--- a/src/native_hud_table.h
++++ b/src/native_hud_table.h
+@@ -28,6 +28,7 @@ const std::vector<Texture> kTextures = {
+     {0x92F50FBE36F99AC3ull, "HUD sheet 512x512: time and speed digits, km/h, rivals, cars", cells_of(0x92F50FBE36F99AC3ull)},
+     {0x4D23944303D91F91ull, "font sheet 512x512: total time, score and gear digits", cells_of(0x4D23944303D91F91ull)},
+     {0xFBB0D9D26BAA003Aull, "label sheet 1024x512: Time, Total Time, Score, gear strip, stage words", cells_of(0xFBB0D9D26BAA003Aull)},
++    {0x49D9808B3F4A9F6Full, "Spanish label sheet 1024x512: Tiempo total, Puntuación, Tiempo, gear strip", cells_of(0xFBB0D9D26BAA003Aull)},
+     {0x21D36C6DC75459ACull, "timer bars 512x512", cells_of(0x21D36C6DC75459ACull)},
+     {0x24F1DD45F35912CDull, "race 1024x1024 (F7504000)", cells_of(0x24F1DD45F35912CDull)},
+     {0x3597BE2E914C3A66ull, "race 1024x1024 (F7404000)", cells_of(0x3597BE2E914C3A66ull)},
 diff --git a/src/native_shaders.cpp b/src/native_shaders.cpp
 index 14763ec..481ff51 100644
 --- a/src/native_shaders.cpp
