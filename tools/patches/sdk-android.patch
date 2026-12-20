@@ -875,6 +875,157 @@ index 80c3634..aaa072a 100644
    // Games call this with a NULL state ptr, probably as a query.
    static int call_count = 0;
    if (++call_count <= 5) {
+diff --git a/src/kernel/xam/xam_netplay.cpp b/src/kernel/xam/xam_netplay.cpp
+index 4b60fdb..a7df8f7 100644
+--- a/src/kernel/xam/xam_netplay.cpp
++++ b/src/kernel/xam/xam_netplay.cpp
+@@ -235,6 +235,13 @@ std::vector<uint32_t> DirectedBroadcasts() {
+       }
+     }
+   }
++#elif defined(__ANDROID__)
++  if (const char* b = std::getenv("FERRARI_LAN_BCAST")) {
++    uint32_t ina = 0;
++    if (ParseIPv4(b, &ina)) {
++      result.push_back(ina);
++    }
++  }
+ #endif
+   return result;
+ }
+@@ -591,11 +598,19 @@ Identity BuildLocalIdentity() {
+     } else if (ParseIPv4(REXCVAR_GET(net_address), &configured)) {
+       id.addresses.push_back(configured);
+     } else {
++#if defined(__ANDROID__)
++      if (const char* env_ip = std::getenv("FERRARI_LAN_IP")) {
++        uint32_t ina = 0;
++        if (ParseIPv4(env_ip, &ina)) {
++          id.addresses.push_back(ina);
++        }
++      }
++#endif
+       char host[256] = {};
+       addrinfo hints = {};
+       hints.ai_family = AF_INET;
+       addrinfo* list = nullptr;
+-      if (gethostname(host, sizeof(host) - 1) == 0 &&
++      if (id.addresses.empty() && gethostname(host, sizeof(host) - 1) == 0 &&
+           getaddrinfo(host, nullptr, &hints, &list) == 0) {
+         for (addrinfo* it = list; it; it = it->ai_next) {
+           const uint32_t ina = reinterpret_cast<sockaddr_in*>(it->ai_addr)->sin_addr.s_addr;
+diff --git a/src/system/xsocket.cpp b/src/system/xsocket.cpp
+index fcc336e..210dc23 100644
+--- a/src/system/xsocket.cpp
++++ b/src/system/xsocket.cpp
+@@ -594,13 +594,36 @@ X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
+   return X_STATUS_SUCCESS;
+ }
+ 
++namespace {
++#if defined(__ANDROID__)
++inline uint16_t AndroidHostPort(uint16_t port) {
++  return (port > 0 && port < 1024) ? uint16_t(port + 10000) : port;
++}
++inline uint16_t AndroidGuestPort(uint16_t port) {
++  return (port > 10000 && port < 11024) ? uint16_t(port - 10000) : port;
++}
++#else
++inline uint16_t AndroidHostPort(uint16_t port) { return port; }
++inline uint16_t AndroidGuestPort(uint16_t port) { return port; }
++#endif
++}  // namespace
++
+ X_STATUS XSocket::Connect(N_XSOCKADDR* name, int name_len) {
+   // An outgoing TCP connect never prompts; a "connected" UDP socket still
+   // receives, so it is kept local like any other unbound datagram socket.
+   if (type_ == SOCK_DGRAM) {
+     KeepUnboundSocketLocal(native_handle_, af_, bound_, bound_port_, "connect");
+   }
+-  int ret = connect(native_handle_, (sockaddr*)name, name_len);
++  int ret;
++  if (name && name_len >= int(sizeof(sockaddr_in)) &&
++      reinterpret_cast<const sockaddr*>(name)->sa_family == AF_INET) {
++    sockaddr_in naddr{};
++    std::memcpy(&naddr, name, sizeof(naddr));
++    naddr.sin_port = htons(AndroidHostPort(ntohs(naddr.sin_port)));
++    ret = connect(native_handle_, reinterpret_cast<sockaddr*>(&naddr), name_len);
++  } else {
++    ret = connect(native_handle_, (sockaddr*)name, name_len);
++  }
+   if (ret < 0) {
+     return X_STATUS_UNSUCCESSFUL;
+   }
+@@ -672,7 +695,10 @@ bool XSocket::RebindForNetplay() {
+   name.sin_addr = requested_addr_;
+   name.sin_port = requested_port_;
+   ApplyBindRules(&name);
+-  if (bind(replacement, reinterpret_cast<sockaddr*>(&name), sizeof(name)) == 0) {
++  sockaddr_in naddr{};
++  std::memcpy(&naddr, &name, sizeof(naddr));
++  naddr.sin_port = htons(AndroidHostPort(uint16_t(name.sin_port)));
++  if (bind(replacement, reinterpret_cast<sockaddr*>(&naddr), sizeof(naddr)) == 0) {
+     bound_ = true;
+     bound_port_ = name.sin_port;
+     REXLOG_INFO("[net] port {} bound again for the online change", uint16_t(name.sin_port));
+@@ -750,7 +776,15 @@ X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
+     bound_generation_ = NetplayGeneration();
+   }
+   ApplyBindRules(name);
+-  int ret = bind(native_handle_, (sockaddr*)name, name_len);
++  int ret;
++  if (name && af_ == AF_INET) {
++    sockaddr_in naddr{};
++    std::memcpy(&naddr, name, sizeof(naddr));
++    naddr.sin_port = htons(AndroidHostPort(uint16_t(name->sin_port)));
++    ret = bind(native_handle_, reinterpret_cast<sockaddr*>(&naddr), name_len);
++  } else {
++    ret = bind(native_handle_, (sockaddr*)name, name_len);
++  }
+   if (ret < 0) {
+     REXLOG_INFO("[net] bind to port {} failed", name ? uint16_t(name->sin_port) : 0);
+     return X_STATUS_UNSUCCESSFUL;
+@@ -960,7 +994,7 @@ int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADD
+   if (from) {
+     from->sin_family = nfrom.sin_family;
+     from->sin_addr = ntohl(nfrom.sin_addr.s_addr);  // BE <- BE
+-    from->sin_port = ntohs(nfrom.sin_port);  // BE <- BE
++    from->sin_port = AndroidGuestPort(ntohs(nfrom.sin_port));  // BE <- BE
+     std::memset(from->x_sin_zero, 0, sizeof(from->x_sin_zero));
+   }
+ 
+@@ -1012,7 +1046,7 @@ bool XSocket::PaceDrainAndPick(void* out_packet) {
+     PacedDatagram held;
+     held.data.assign(scratch, scratch + got);
+     held.src_ina = nfrom.sin_addr.s_addr;
+-    held.src_port = ntohs(nfrom.sin_port);
++    held.src_port = AndroidGuestPort(ntohs(nfrom.sin_port));
+     held.arrived = now;
+     peer.queue.push_back(std::move(held));
+   }
+@@ -1187,7 +1221,7 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_
+     // values; the native struct wants network order.
+     nto.sin_addr.s_addr = htonl(uint32_t(to->sin_addr));
+     nto.sin_family = to->sin_family;
+-    nto.sin_port = htons(uint16_t(to->sin_port));
++    nto.sin_port = htons(AndroidHostPort(uint16_t(to->sin_port)));
+   }
+ 
+   int sent;
+@@ -1204,6 +1238,13 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_
+   } else {
+     sent = sendto(native_handle_, reinterpret_cast<char*>(wire), wire_len, flags,
+                   to ? (sockaddr*)&nto : nullptr, to_len);
++    if (sent < 0 && traced_sends++ < kTraceLimit) {
++      REXLOG_INFO("[net] sendto failed errno={} to {}:{}", errno,
++                  FormatIPv4(nto.sin_addr.s_addr), ntohs(nto.sin_port));
++    } else if (sent >= 0 && rex::kernel::xam::netplay::Enabled() && traced_sends++ < kTraceLimit) {
++      REXLOG_INFO("[net] sendto on port {} -> {}:{} ({} bytes)", bound_port_,
++                  FormatIPv4(nto.sin_addr.s_addr), ntohs(nto.sin_port), sent);
++    }
+     if (sent == int(wire_len)) sent = int(buf_len);  // the game asked to send buf_len
+   }
+   if (REXCVAR_GET(net_log_packets)) {
 diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
 index a644dd5..3a400fd 100644
 --- a/src/ui/CMakeLists.txt
@@ -1035,6 +1186,25 @@ index 0f3148e..9bd683f 100644
      }
      if (REXCVAR_GET(vulkan_require_geometry_shader) && !supported_features.geometryShader) {
        REXLOG_WARN(
+diff --git a/src/ui/vulkan/vulkan_presenter.cpp b/src/ui/vulkan/vulkan_presenter.cpp
+index d295c95..d59c619 100644
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -1527,9 +1527,14 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
+   // variable refresh rate may be used where it's available.
+   // Note: If the priorities here are changes, update the cvar descriptions.
+   if (rex::cvar::GetFlagByName("vsync") == "true") {
++#if defined(__ANDROID__)
++    // En Android, MAILBOX no bloquea en VSync y hace que SurfaceFlinger/overlays cuenten 120 Hz.
++    swapchain_create_info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
++#else
+     swapchain_create_info.presentMode =
+         std::find(present_modes.cbegin(), present_modes.cend(), VK_PRESENT_MODE_MAILBOX_KHR) != present_modes.cend()
+             ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
++#endif
+   } else if (REXCVAR_GET(vulkan_allow_present_mode_immediate) &&
+       std::find(present_modes.cbegin(), present_modes.cend(), VK_PRESENT_MODE_IMMEDIATE_KHR) !=
+           present_modes.cend()) {
 diff --git a/src/ui/window_sdl.cpp b/src/ui/window_sdl.cpp
 index f58008f..9e4dcad 100644
 --- a/src/ui/window_sdl.cpp

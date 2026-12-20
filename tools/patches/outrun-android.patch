@@ -225,6 +225,29 @@ index 9ecfedd..4c8a89a 100644
  #else
    wchar_t exe[MAX_PATH] = {};
    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+diff --git a/src/lan_discovery.cpp b/src/lan_discovery.cpp
+index 12541c8..31a1c3b 100644
+--- a/src/lan_discovery.cpp
++++ b/src/lan_discovery.cpp
+@@ -42,7 +42,17 @@ std::vector<NetworkInterface> LocalInterfaces() {
+     uint32_t broadcast=prefix>=31?0:htonl(ntohl(address)|~mask);
+     if(std::none_of(interfaces.begin(),interfaces.end(),[&](const auto& n){return n.address==address;}))interfaces.push_back({address,broadcast,label});
+   }
+-  freeifaddrs(list);return interfaces;
++  freeifaddrs(list);
++#if defined(__ANDROID__)
++  if (interfaces.empty()) {
++    uint32_t addr = 0, bcast = 0;
++    if (const char* ip = std::getenv("FERRARI_LAN_IP"); ip && ParseIPv4(ip, addr) && RealAddress(addr)) {
++      if (const char* b = std::getenv("FERRARI_LAN_BCAST")) ParseIPv4(b, bcast);
++      interfaces.push_back({addr, bcast, "wlan0"});
++    }
++  }
++#endif
++  return interfaces;
+ }
+ #else
+ std::vector<NetworkInterface> LocalInterfaces() {
 diff --git a/src/menu_pointer.cpp b/src/menu_pointer.cpp
 index b000bbd..d4337d1 100644
 --- a/src/menu_pointer.cpp
@@ -245,7 +268,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..8d77621 100644
+index 5b856b6..b4af3ec 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -154,23 +154,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
@@ -668,21 +691,25 @@ index 5b856b6..8d77621 100644
    uint64_t content = 0;
    const double t_h = prof_ms();
    const bool hashed = !entry || hash_sources_seh(sources.data(), sources.size(), uint32_t(lo), vcount, &content);
-@@ -6145,6 +6266,21 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6145,6 +6266,25 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
      ++g.skipped; ++g.skip_reason[4];
      return;
    }
 +  if (hud_race_edge && !hit) {
 +    const bool wide = rex::cvar::GetFlagByName("outrun_aspect_ratio") != "1";
-+    const float sx = wide ? 1.105f : 1.075f;
-+    const float sy = wide ? 1.095f : 1.075f;
++    const float cx = wide ? 640.0f : 512.0f;
++    const float cy = wide ? 360.0f : 384.0f;
++    const float max_x = wide ? 1278.0f : 1022.0f;
++    const float max_y = wide ? 718.0f : 766.0f;
++    const float sx = wide ? 1.105f : 1.055f;
++    const float sy = wide ? 1.095f : 1.055f;
 +    uint8_t* vbase = g.upload_ptr + voff + hoffsets[0];
 +    for (uint32_t i = 0; i < vcount; ++i) {
 +      float xy[2];
 +      std::memcpy(xy, vbase + uint64_t(i) * host_stride, 8);
-+      if (xy[0] >= -100.0f && xy[0] <= 1380.0f && xy[1] >= -100.0f && xy[1] <= 820.0f) {
-+        xy[0] = std::clamp((xy[0] - 640.0f) * sx + 640.0f, 2.0f, 1278.0f);
-+        xy[1] = std::clamp((xy[1] - 360.0f) * sy + 360.0f, 2.0f, 718.0f);
++      if (xy[0] >= -100.0f && xy[0] <= max_x + 102.0f && xy[1] >= -100.0f && xy[1] <= max_y + 102.0f) {
++        xy[0] = std::clamp((xy[0] - cx) * sx + cx, 2.0f, max_x);
++        xy[1] = std::clamp((xy[1] - cy) * sy + cy, 2.0f, max_y);
 +        std::memcpy(vbase + uint64_t(i) * host_stride, xy, 8);
 +      }
 +    }
@@ -690,7 +717,16 @@ index 5b856b6..8d77621 100644
    size_t rect_pos = els.size();  // the position element (for the right-angle corner)
    for (size_t e = 0; e < els.size(); ++e)
      if (els[e].usage == 0 && hfmts[e].kind != HostKind::kRaw && hfmts[e].size >= 8 && rect_pos == els.size()) rect_pos = e;
-@@ -6659,7 +6795,11 @@ void test_timer() {
+@@ -6510,7 +6650,7 @@ void copy_scene_to(RenderTexture* dst) {
+ // the schedule re-anchors after a real hitch).
+ void precise_wait_until(double target_ms) {
+ #if !defined(_WIN32)
+-  const double ahead = 0.7;
++  const double ahead = 0.15;
+   const double now = now_ms();
+   if (target_ms - now > ahead) {
+     const double ms = target_ms - now - ahead;
+@@ -6659,7 +6799,11 @@ void test_timer() {
    static double t_prev = 0;  // game seconds at the last look (the windows are timed in game time)
    const double t_now = double(rex::chrono::Clock::QueryGuestTickCount()) / double(rex::chrono::Clock::guest_tick_frequency());
    const int32_t start = REXCVAR_GET(gpu_native_test_timer);
@@ -703,7 +739,7 @@ index 5b856b6..8d77621 100644
    if (phase == 0) {
      for (uint32_t c = 0x82000000u; c < 0x84000000u; c += 0x10000)
        if (readable_seh(c, c + 0xFFFF)) timer_scan_seh(c, 0x10000, cands);
-@@ -8799,8 +8939,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +8943,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -714,7 +750,7 @@ index 5b856b6..8d77621 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -9106,21 +9246,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9250,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -743,7 +779,7 @@ index 5b856b6..8d77621 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9224,7 +9364,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9368,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -752,7 +788,7 @@ index 5b856b6..8d77621 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9521,8 @@ void close_open_query() {
+@@ -9381,6 +9525,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -761,7 +797,7 @@ index 5b856b6..8d77621 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9548,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9552,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.
