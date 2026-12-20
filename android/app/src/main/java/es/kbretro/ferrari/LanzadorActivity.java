@@ -432,7 +432,7 @@ public final class LanzadorActivity extends Activity {
     }
 
     private void reproducirXma(File xma) {
-        File cacheDir = new File(Ajustes.carpeta(this), "cache/bso");
+        File cacheDir = new File(Ajustes.carpeta(this), "cache/bso_v2");
         File wav = new File(cacheDir, xma.getName().replace(".xma", ".wav"));
         if (wav.isFile() && wav.length() > 44) {
             iniciarWav(wav);

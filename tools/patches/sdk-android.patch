@@ -145,7 +145,7 @@ index 50638d6..15cf662 100644
  namespace rex {
  namespace ui {
 diff --git a/src/audio/xma_context.cpp b/src/audio/xma_context.cpp
-index 19ba6b3..e29e61d 100644
+index 19ba6b3..bbad74d 100644
 --- a/src/audio/xma_context.cpp
 +++ b/src/audio/xma_context.cpp
 @@ -13,6 +13,8 @@
@@ -288,8 +288,8 @@ index 19ba6b3..e29e61d 100644
 +    if (more) {
 +      cur_bit += fsz;
 +    } else {
-+      const size_t end_pkt = static_cast<size_t>((cur_bit + fsz - 1) / kPktPayloadBits);
-+      cur_bit = next_valid_packet_bit(end_pkt + 1);
++      const size_t start_pkt = static_cast<size_t>(cur_bit / kPktPayloadBits);
++      cur_bit = next_valid_packet_bit(start_pkt + 1);
 +    }
 +  }
 +
