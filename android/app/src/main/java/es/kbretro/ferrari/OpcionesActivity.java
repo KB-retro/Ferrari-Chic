@@ -37,14 +37,10 @@ public final class OpcionesActivity extends Activity {
         fondo.setImageResource(getResources().getIdentifier("fondo_panoramico", "drawable", getPackageName()));
         fondo.setAlpha(0.35f);
         raiz.setBackgroundColor(Estilo.FONDO);
-        raiz.setClipChildren(false);
-        raiz.setClipToPadding(false);
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setClipChildren(false);
-        panel.setClipToPadding(false);
         panel.setBackground(Estilo.panel(this));
         int p = Estilo.dp(this, 14);
         panel.setPadding(p, p, p, p);
@@ -52,18 +48,16 @@ public final class OpcionesActivity extends Activity {
         pestanas.setGravity(Gravity.CENTER_HORIZONTAL);
         pestanas.setClipChildren(false);
         pestanas.setClipToPadding(false);
-        pestanas.setPadding(0, Estilo.dp(this, 4), 0, Estilo.dp(this, 4));
+        pestanas.setPadding(0, Estilo.dp(this, 6), 0, Estilo.dp(this, 6));
         panel.addView(pestanas);
         ScrollView desplazar = new ScrollView(this);
         desplazar.setFocusable(false);
-        desplazar.setClipChildren(false);
-        desplazar.setClipToPadding(false);
         filas = new LinearLayout(this);
         filas.setOrientation(LinearLayout.VERTICAL);
         filas.setClipChildren(false);
         filas.setClipToPadding(false);
-        int fp = Estilo.dp(this, 10);
-        filas.setPadding(fp, Estilo.dp(this, 6), fp, Estilo.dp(this, 6));
+        int fp = Estilo.dp(this, 12);
+        filas.setPadding(fp, Estilo.dp(this, 8), fp, Estilo.dp(this, 8));
         desplazar.addView(filas);
         LinearLayout.LayoutParams lpd = new LinearLayout.LayoutParams(-1, 0, 1f);
         lpd.topMargin = Estilo.dp(this, 10);
