@@ -464,9 +464,6 @@ public final class LanzadorActivity extends Activity {
             bso.setLooping(true);
             bso.setVolume(0.45f, 0.45f);
             bso.prepare();
-            if (wav.getName().startsWith("03_Passing_Breeze") && bso.getDuration() > 40000) {
-                bso.seekTo(35000);
-            }
             bso.start();
         } catch (IOException | RuntimeException e) {
             android.util.Log.w("Ferrari", "BSO WAV", e);
