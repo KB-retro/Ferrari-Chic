@@ -103,19 +103,20 @@ public final class OpcionesActivity extends Activity {
                     toml("Filtro de imagen", "outrun_present_filter", new String[] { "No", "Nitidez (AMD CAS)", "AMD FSR 1" },
                             new String[] { "0", "1", "2" });
                 }
-                fila("Escala de resolución", new String[] { "0.5x (rápido)", "0.75x (equilibrado)", "1x", "2x", "3x" }, new Valor() {
+                fila("Escala de resolución", new String[] { "0.5x (rápido)", "0.75x (equilibrado)", "1x", "1.5x (1080p)", "2x", "3x" }, new Valor() {
                     public int leer() {
                         String pct = Ajustes.leer(c, "gpu_native_scale_pct", "100");
                         if (pct.equals("50")) return 0;
                         if (pct.equals("75")) return 1;
+                        if (pct.equals("150")) return 3;
                         String s = Ajustes.leer(c, "resolution_scale", "1");
-                        if (s.equals("2") || pct.equals("200")) return 3;
-                        if (s.equals("3") || pct.equals("300")) return 4;
+                        if (s.equals("2") || pct.equals("200")) return 4;
+                        if (s.equals("3") || pct.equals("300")) return 5;
                         return 2;
                     }
                     public void poner(int v) {
-                        String[] pcts = { "50", "75", "100", "200", "300" };
-                        String[] scales = { "1", "1", "1", "2", "3" };
+                        String[] pcts = { "50", "75", "100", "150", "200", "300" };
+                        String[] scales = { "1", "1", "1", "1", "2", "3" };
                         Ajustes.poner(c, "gpu_native_scale_pct", pcts[v]);
                         Ajustes.poner(c, "resolution_scale", scales[v]);
                     }

@@ -1,5 +1,5 @@
 diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
-index a0bdb81..0a762b5 100644
+index a0bdb81..638db8f 100644
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
 @@ -91,6 +91,8 @@ namespace plume {
@@ -94,15 +94,100 @@ index a0bdb81..0a762b5 100644
      uint32_t VulkanFramebuffer::getWidth() const {
          return width;
      }
-@@ -2826,6 +2889,7 @@ namespace plume {
+@@ -2826,6 +2889,11 @@ namespace plume {
      }
  
      void VulkanCommandList::begin() {
 +        pendingClearMask = 0;
++        boundGraphicsPipeline = VK_NULL_HANDLE;
++        boundGraphicsDescriptorSets.fill(VK_NULL_HANDLE);
++        hasBoundViewport = false;
++        hasBoundScissor = false;
          vkResetCommandBuffer(vk, 0);
  
          VkCommandBufferBeginInfo beginInfo = {};
-@@ -3130,15 +3194,15 @@ namespace plume {
+@@ -2984,7 +3052,10 @@ namespace plume {
+         }
+         case VulkanPipeline::Type::Graphics: {
+             const VulkanGraphicsPipeline *graphicsPipeline = static_cast<const VulkanGraphicsPipeline *>(interfacePipeline);
+-            vkCmdBindPipeline(vk, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline->vk);
++            if (graphicsPipeline->vk != boundGraphicsPipeline) {
++                vkCmdBindPipeline(vk, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline->vk);
++                boundGraphicsPipeline = graphicsPipeline->vk;
++            }
+             break;
+         }
+         case VulkanPipeline::Type::Raytracing: {
+@@ -3019,7 +3090,11 @@ namespace plume {
+     void VulkanCommandList::setGraphicsPipelineLayout(const RenderPipelineLayout *pipelineLayout) {
+         assert(pipelineLayout != nullptr);
+ 
+-        activeGraphicsPipelineLayout = static_cast<const VulkanPipelineLayout *>(pipelineLayout);
++        const VulkanPipelineLayout *layout = static_cast<const VulkanPipelineLayout *>(pipelineLayout);
++        if (activeGraphicsPipelineLayout != layout) {
++            activeGraphicsPipelineLayout = layout;
++            boundGraphicsDescriptorSets.fill(VK_NULL_HANDLE);
++        }
+     }
+ 
+     void VulkanCommandList::setGraphicsPushConstants(uint32_t rangeIndex, const void *data, uint32_t offset, uint32_t size) {
+@@ -3031,6 +3106,13 @@ namespace plume {
+     }
+ 
+     void VulkanCommandList::setGraphicsDescriptorSet(RenderDescriptorSet *descriptorSet, uint32_t setIndex) {
++        if (descriptorSet != nullptr && setIndex < boundGraphicsDescriptorSets.size()) {
++            const VulkanDescriptorSet *vkSet = static_cast<const VulkanDescriptorSet *>(descriptorSet);
++            if (boundGraphicsDescriptorSets[setIndex] == vkSet->vk) {
++                return;
++            }
++            boundGraphicsDescriptorSets[setIndex] = vkSet->vk;
++        }
+         setDescriptorSet(VK_PIPELINE_BIND_POINT_GRAPHICS, activeGraphicsPipelineLayout, descriptorSet, setIndex);
+     }
+ 
+@@ -3099,13 +3181,21 @@ namespace plume {
+             }
+ 
+             if (!viewportVector.empty()) {
++                hasBoundViewport = false;
+                 vkCmdSetViewport(vk, 0, uint32_t(viewportVector.size()), viewportVector.data());
+             }
+         }
+         else {
+             // Single element fast path.
+             VkViewport viewport = VkViewport{ viewports[0].x, viewports[0].y, viewports[0].width, viewports[0].height, viewports[0].minDepth, viewports[0].maxDepth };
+-            vkCmdSetViewport(vk, 0, 1, &viewport);
++            if (!hasBoundViewport ||
++                viewport.x != boundViewport.x || viewport.y != boundViewport.y ||
++                viewport.width != boundViewport.width || viewport.height != boundViewport.height ||
++                viewport.minDepth != boundViewport.minDepth || viewport.maxDepth != boundViewport.maxDepth) {
++                boundViewport = viewport;
++                hasBoundViewport = true;
++                vkCmdSetViewport(vk, 0, 1, &viewport);
++            }
+         }
+     }
+ 
+@@ -3119,26 +3209,33 @@ namespace plume {
+             }
+ 
+             if (!scissorVector.empty()) {
++                hasBoundScissor = false;
+                 vkCmdSetScissor(vk, 0, uint32_t(scissorVector.size()), scissorVector.data());
+             }
+         }
+         else {
+             // Single element fast path.
+             VkRect2D scissor = VkRect2D{ VkOffset2D{ scissorRects[0].left, scissorRects[0].top }, VkExtent2D{ uint32_t(scissorRects[0].right - scissorRects[0].left), uint32_t(scissorRects[0].bottom - scissorRects[0].top) } };
+-            vkCmdSetScissor(vk, 0, 1, &scissor);
++            if (!hasBoundScissor ||
++                scissor.offset.x != boundScissor.offset.x || scissor.offset.y != boundScissor.offset.y ||
++                scissor.extent.width != boundScissor.extent.width || scissor.extent.height != boundScissor.extent.height) {
++                boundScissor = scissor;
++                hasBoundScissor = true;
++                vkCmdSetScissor(vk, 0, 1, &scissor);
++            }
+         }
      }
  
      void VulkanCommandList::setFramebuffer(const RenderFramebuffer *framebuffer) {
@@ -126,7 +211,7 @@ index a0bdb81..0a762b5 100644
      }
  
      void VulkanCommandList::setDepthBias(float depthBias, float depthBiasClamp, float slopeScaledDepthBias) {
-@@ -3177,6 +3241,15 @@ namespace plume {
+@@ -3177,6 +3274,15 @@ namespace plume {
          assert(attachmentIndex < targetFramebuffer->colorAttachments.size());
          assert((clearRectsCount == 0) || (clearRects != nullptr));
  
@@ -142,7 +227,7 @@ index a0bdb81..0a762b5 100644
          checkActiveRenderPass();
  
          thread_local std::vector<VkClearRect> rectVector;
-@@ -3197,6 +3270,18 @@ namespace plume {
+@@ -3197,6 +3303,18 @@ namespace plume {
          assert(targetFramebuffer != nullptr);
          assert((clearRectsCount == 0) || (clearRects != nullptr));
  
@@ -161,7 +246,7 @@ index a0bdb81..0a762b5 100644
          checkActiveRenderPass();
  
          thread_local std::vector<VkClearRect> rectVector;
-@@ -3503,18 +3588,37 @@ namespace plume {
+@@ -3503,18 +3621,37 @@ namespace plume {
          assert(targetFramebuffer != nullptr);
          
          if (activeRenderPass == VK_NULL_HANDLE) {
@@ -201,7 +286,7 @@ index a0bdb81..0a762b5 100644
          if (activeRenderPass != VK_NULL_HANDLE) {
              if (beforeEndRenderPass != nullptr) {
                  beforeEndRenderPass(this);
-@@ -3867,16 +3971,17 @@ namespace plume {
+@@ -3867,16 +4004,17 @@ namespace plume {
          vkGetPhysicalDeviceProperties(physicalDevice, &physicalDeviceProperties);
  
          // Check for supported features.
@@ -221,7 +306,7 @@ index a0bdb81..0a762b5 100644
          if (scalarBlockLayoutFound) {
              layoutFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
              layoutFeatures.pNext = featuresChain;
-@@ -3905,7 +4010,7 @@ namespace plume {
+@@ -3905,7 +4043,7 @@ namespace plume {
          }
  
          VkPhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeatures = {};
@@ -231,7 +316,7 @@ index a0bdb81..0a762b5 100644
              bufferDeviceAddressFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
              bufferDeviceAddressFeatures.pNext = featuresChain;
 diff --git a/plume_vulkan.h b/plume_vulkan.h
-index 0991cb8..e1fedae 100644
+index 0991cb8..6532d6d 100644
 --- a/plume_vulkan.h
 +++ b/plume_vulkan.h
 @@ -9,6 +9,7 @@
@@ -262,13 +347,19 @@ index 0991cb8..e1fedae 100644
      };
  
      struct VulkanQueryPool : RenderQueryPool {
-@@ -302,6 +310,9 @@ namespace plume {
+@@ -302,6 +310,15 @@ namespace plume {
          const VulkanPipelineLayout *activeGraphicsPipelineLayout = nullptr;
          const VulkanPipelineLayout *activeRaytracingPipelineLayout = nullptr;
          VkRenderPass activeRenderPass = VK_NULL_HANDLE;
 +        uint32_t pendingClearMask = 0;
 +        std::array<VkClearColorValue, 8> pendingColorClearValues{};
 +        VkClearDepthStencilValue pendingDepthStencilClearValue = { 1.0f, 0 };
++        VkPipeline boundGraphicsPipeline = VK_NULL_HANDLE;
++        std::array<VkDescriptorSet, 8> boundGraphicsDescriptorSets{};
++        bool hasBoundViewport = false;
++        VkViewport boundViewport = {};
++        bool hasBoundScissor = false;
++        VkRect2D boundScissor = {};
          // Called just before a render pass instance ends (an application's
          // queries that must end inside it).
          void (*beforeEndRenderPass)(VulkanCommandList *commandList) = nullptr;

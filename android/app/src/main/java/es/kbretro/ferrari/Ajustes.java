@@ -62,9 +62,9 @@ final class Ajustes {
         boolean gamaAlta = soc.contains("SM8550") || soc.contains("QCS8550") || soc.contains("SM8650")
                 || hw.contains("kalama") || hw.contains("pineapple");
         if (gamaAlta) {
-            // Snapdragon 8 Gen 2+: 2x nítido con CAS, anisotrópico 4x y HUD HD.
-            poner(c, "resolution_scale", "2");
-            poner(c, "gpu_native_scale_pct", "200");
+            // Snapdragon 8 Gen 2+: 1.5x (1080p nativo) con CAS, anisotrópico 4x y HUD HD.
+            poner(c, "resolution_scale", "1");
+            poner(c, "gpu_native_scale_pct", "150");
             poner(c, "gpu_native_texture_filtering", "2");
             poner(c, "outrun_present_filter", "1");
         } else {
