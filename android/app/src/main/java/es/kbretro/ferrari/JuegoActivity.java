@@ -34,6 +34,7 @@ public final class JuegoActivity extends SDLActivity {
     private boolean salidaVoluntaria;
     private boolean juegoPausado;
     private android.os.PerformanceHintManager.Session adpf;
+    private android.net.wifi.WifiManager.MulticastLock multicastLock;
     private final Handler adpfHandler = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
@@ -42,6 +43,7 @@ public final class JuegoActivity extends SDLActivity {
         try {
             android.system.Os.setenv("FERRARI_DATA", Ajustes.carpeta(this).getAbsolutePath(), true);
             android.system.Os.setenv("HOME", Ajustes.carpeta(this).getAbsolutePath(), true);
+            detectarRedLan();
         } catch (android.system.ErrnoException e) {
             android.util.Log.e("Ferrari", "setenv", e);
         }
@@ -88,6 +90,37 @@ public final class JuegoActivity extends SDLActivity {
         }
         actualizarTactiles();
         Estilo.pantallaCompleta(this);
+    }
+
+    private void detectarRedLan() {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (wm != null) {
+                multicastLock = wm.createMulticastLock("ferrari-lan");
+                multicastLock.setReferenceCounted(false);
+                multicastLock.acquire();
+            }
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                android.net.LinkProperties lp = cm.getLinkProperties(cm.getActiveNetwork());
+                if (lp != null) {
+                    for (android.net.LinkAddress la : lp.getLinkAddresses()) {
+                        java.net.InetAddress a = la.getAddress();
+                        if (!(a instanceof java.net.Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
+                        byte[] raw = a.getAddress();
+                        int ip = ((raw[0] & 0xFF) << 24) | ((raw[1] & 0xFF) << 16) | ((raw[2] & 0xFF) << 8) | (raw[3] & 0xFF);
+                        int p = la.getPrefixLength();
+                        int mask = p <= 0 ? 0 : (p >= 32 ? 0xFFFFFFFF : (~0 << (32 - p)));
+                        int bcast = ip | ~mask;
+                        String bcastStr = ((bcast >>> 24) & 0xFF) + "." + ((bcast >>> 16) & 0xFF) + "." + ((bcast >>> 8) & 0xFF) + "." + (bcast & 0xFF);
+                        android.system.Os.setenv("FERRARI_LAN_IP", a.getHostAddress(), true);
+                        android.system.Os.setenv("FERRARI_LAN_BCAST", bcastStr, true);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Usa la frecuencia más alta de la pantalla (p. ej. 120 Hz): evita que FramePolicy/DVFS
@@ -307,6 +340,10 @@ public final class JuegoActivity extends SDLActivity {
         if (adpf != null && android.os.Build.VERSION.SDK_INT >= 31) {
             try { adpf.close(); } catch (RuntimeException ignored) { }
             adpf = null;
+        }
+        if (multicastLock != null && multicastLock.isHeld()) {
+            try { multicastLock.release(); } catch (RuntimeException ignored) { }
+            multicastLock = null;
         }
         Nativo.vibracion = null;
         Nativo.logroOyente = null;
