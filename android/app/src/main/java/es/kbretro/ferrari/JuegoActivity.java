@@ -145,6 +145,8 @@ public final class JuegoActivity extends SDLActivity {
 
         LinearLayout caja = new LinearLayout(this);
         caja.setOrientation(LinearLayout.VERTICAL);
+        caja.setClipChildren(false);
+        caja.setClipToPadding(false);
         caja.setBackground(Estilo.panel(this));
         int p = Estilo.dp(this, 16);
         caja.setPadding(p, p, p, p);

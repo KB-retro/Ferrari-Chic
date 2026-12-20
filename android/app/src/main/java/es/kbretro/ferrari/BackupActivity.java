@@ -50,6 +50,8 @@ public final class BackupActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
         panel.setBackground(Estilo.panel(this));
         int p = Estilo.dp(this, 20);
         panel.setPadding(p, p, p, p);
