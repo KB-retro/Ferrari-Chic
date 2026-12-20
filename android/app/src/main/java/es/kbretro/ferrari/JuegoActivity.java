@@ -90,18 +90,15 @@ public final class JuegoActivity extends SDLActivity {
         Estilo.pantallaCompleta(this);
     }
 
-    /** 60 Hz para los 60 fotogramas del juego (menos batería y calor); la frecuencia más alta
-     *  de la pantalla si «Fotogramas por segundo» pide más (Plume intercala los de en medio). */
+    /** Usa la frecuencia más alta de la pantalla (p. ej. 120 Hz): evita que FramePolicy/DVFS
+     *  recorte el reloj de la GPU y da una rejilla VSync de 8,3 ms en vez de caer a 30 fps. */
     void elegirFrecuencia() {
         try {
-            String fps = Ajustes.leer(this, "outrun_frame_rate", "60");
-            boolean alta = !fps.equals("60") && Ajustes.leer(this, "gpu_native", "true").equals("true");
             android.view.Display d = getWindowManager().getDefaultDisplay();
             android.view.Display.Mode actual = d.getMode(), elegido = actual;
             for (android.view.Display.Mode m : d.getSupportedModes()) {
                 if (m.getPhysicalWidth() != actual.getPhysicalWidth() || m.getPhysicalHeight() != actual.getPhysicalHeight()) continue;
-                float r = m.getRefreshRate(), e = elegido.getRefreshRate();
-                if (alta ? r > e : Math.abs(r - 60f) < Math.abs(e - 60f)) elegido = m;
+                if (m.getRefreshRate() > elegido.getRefreshRate()) elegido = m;
             }
             android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.preferredDisplayModeId = elegido.getModeId();
