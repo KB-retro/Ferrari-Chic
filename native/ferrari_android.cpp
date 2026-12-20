@@ -53,9 +53,6 @@ std::atomic<uint32_t> g_brake{0};     // 0..255
 std::atomic<uint32_t> g_pulse{0};     // botones que se sueltan solos
 std::atomic<int64_t> g_pulse_until{0};
 std::atomic<uint32_t> g_packet{0};
-std::atomic<bool> g_paused{false};
-std::mutex g_pause_mutex;
-std::condition_variable g_pause_cv;
 
 JavaVM* g_vm = nullptr;
 jclass g_nativo = nullptr;
@@ -147,17 +144,13 @@ class TouchInput final : public rex::input::InputDriver {
 
 }  // namespace
 
-extern "C" void ferrari_wait_if_paused() {
-  if (!g_paused.load(std::memory_order_acquire)) return;
-  std::unique_lock<std::mutex> lock(g_pause_mutex);
-  g_pause_cv.wait(lock, [] { return !g_paused.load(std::memory_order_acquire); });
-}
-
 namespace ferrari {
 std::unique_ptr<rex::input::InputDriver> CreateTouchInput() {
   return std::make_unique<TouchInput>();
 }
 }  // namespace ferrari
+
+extern "C" void rex_set_paused(bool paused);
 
 extern "C" int rex_decode_xma_to_wav(const char* xma_path, const char* wav_path);
 
@@ -209,11 +202,7 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_pausar(JNIEnv*, jclass,
     g_steer.store(0, std::memory_order_relaxed);
     Vibrar(0, 0);
   }
-  {
-    std::lock_guard<std::mutex> lock(g_pause_mutex);
-    g_paused.store(p, std::memory_order_release);
-  }
-  if (!p) g_pause_cv.notify_all();
+  rex_set_paused(p);
   if (auto* ks = rex::system::kernel_state()) {
     if (auto* emu = ks->emulator()) {
       if (auto* audio = static_cast<rex::audio::AudioSystem*>(emu->audio_system())) {

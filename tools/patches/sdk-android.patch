@@ -420,6 +420,63 @@ index 0000000..83cddbc
 +}  // namespace rex
 +
 +#endif  // REX_PLATFORM_ANDROID
+diff --git a/src/core/clock.cpp b/src/core/clock.cpp
+index 9d0302a..a8da311 100644
+--- a/src/core/clock.cpp
++++ b/src/core/clock.cpp
+@@ -10,9 +10,23 @@
+  */
+ 
+ #include <algorithm>
++#include <atomic>
++#include <condition_variable>
+ #include <limits>
+ #include <mutex>
+ 
++namespace {
++std::atomic<bool> g_rex_paused{false};
++std::mutex g_rex_pause_mutex;
++std::condition_variable g_rex_pause_cv;
++}  // namespace
++
++extern "C" __attribute__((visibility("default"))) void rex_wait_if_paused() {
++  if (!g_rex_paused.load(std::memory_order_acquire)) return;
++  std::unique_lock<std::mutex> lock(g_rex_pause_mutex);
++  g_rex_pause_cv.wait(lock, [] { return !g_rex_paused.load(std::memory_order_acquire); });
++}
++
+ #include <rex/chrono/clock.h>
+ #include <rex/cvar.h>
+ #include <rex/math.h>
+@@ -77,6 +91,9 @@ uint64_t UpdateGuestClock() {
+ 
+   std::unique_lock<std::mutex> lock(tick_mutex_, std::defer_lock);
+   if (lock.try_lock()) {
++    if (g_rex_paused.load(std::memory_order_acquire)) {
++      return last_guest_tick_count_;
++    }
+     // Translate host tick count to guest tick count, only ever forwards.
+     // The host count is read before the lock, so a thread held up in
+     // between (an interrupt, a context switch) can find other threads have
+@@ -171,6 +188,18 @@ void Clock::set_guest_system_time_base(uint64_t time_base) {
+   guest_system_time_base_ = time_base;
+ }
+ 
++extern "C" __attribute__((visibility("default"))) void rex_set_paused(bool paused) {
++  if (!paused) {
++    std::lock_guard<std::mutex> tlock(tick_mutex_);
++    last_host_tick_count_ = Clock::QueryHostTickCount();
++  }
++  {
++    std::lock_guard<std::mutex> plock(g_rex_pause_mutex);
++    g_rex_paused.store(paused, std::memory_order_release);
++  }
++  if (!paused) g_rex_pause_cv.notify_all();
++}
++
+ uint64_t Clock::QueryGuestTickCount() {
+   auto guest_tick_count = UpdateGuestClock();
+   return guest_tick_count;
 diff --git a/src/core/fiber_android.cpp b/src/core/fiber_android.cpp
 new file mode 100644
 index 0000000..149ae44
@@ -803,6 +860,21 @@ index 58b7787..3297649 100644
  }
  
  u32 XamGetCurrentTitleId_entry() {
+diff --git a/src/kernel/xam/xam_input.cpp b/src/kernel/xam/xam_input.cpp
+index 80c3634..aaa072a 100644
+--- a/src/kernel/xam/xam_input.cpp
++++ b/src/kernel/xam/xam_input.cpp
+@@ -92,7 +92,10 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
+ }
+ 
+ // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputgetstate(v=vs.85).aspx
++extern "C" void rex_wait_if_paused();
++
+ u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> input_state) {
++  rex_wait_if_paused();
+   // Games call this with a NULL state ptr, probably as a query.
+   static int call_count = 0;
+   if (++call_count <= 5) {
 diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
 index a644dd5..3a400fd 100644
 --- a/src/ui/CMakeLists.txt
