@@ -50,6 +50,7 @@ final class Ajustes {
         poner(c, "gpu", "\"vulkan\"");
         poner(c, "fullscreen", "true");
         poner(c, "license_mask", "1");
+        poner(c, "user_language", "5");
     }
 
     /** Ajustes visuales y de rendimiento recomendados según el SoC (SD 8 Gen 2 vs Dimensity 8300 / SD 865 / otros). */

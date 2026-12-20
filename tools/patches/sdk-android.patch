@@ -541,6 +541,66 @@ index 5cb6299..772e90b 100644
    }
    if (!device_properties.geometryShader) {
      if (REXCVAR_GET(vulkan_require_geometry_shader)) {
+diff --git a/src/input/sdl/sdl_input_driver.cpp b/src/input/sdl/sdl_input_driver.cpp
+index a1aaad8..ae9b88d 100644
+--- a/src/input/sdl/sdl_input_driver.cpp
++++ b/src/input/sdl/sdl_input_driver.cpp
+@@ -261,9 +261,16 @@ X_RESULT SDLInputDriver::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibrat
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+ 
+-#if SDL_VERSION_ATLEAST(2, 0, 9)
+-  if (SDL_RumbleGamepad(controller->sdl, vibration->left_motor_speed, vibration->right_motor_speed,
+-                        0)) {
++#if REX_PLATFORM_ANDROID
++  // On Android, delegate rumble to TouchInput -> Vibracion.java so it falls back
++  // to the device vibrator and respects the in-app vibration intensity setting.
++  (void)vibration;
++  return X_ERROR_FUNCTION_FAILED;
++#elif SDL_VERSION_ATLEAST(2, 0, 9)
++  uint32_t duration =
++      (vibration->left_motor_speed || vibration->right_motor_speed) ? 500 : 0;
++  if (!SDL_RumbleGamepad(controller->sdl, vibration->left_motor_speed,
++                         vibration->right_motor_speed, duration)) {
+     return X_ERROR_FUNCTION_FAILED;
+   } else {
+     return X_ERROR_SUCCESS;
+diff --git a/src/kernel/xam/xam_info.cpp b/src/kernel/xam/xam_info.cpp
+index 58b7787..3297649 100644
+--- a/src/kernel/xam/xam_info.cpp
++++ b/src/kernel/xam/xam_info.cpp
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <rex/cvar.h>
+ #include <rex/kernel/xam/module.h>
+ #include <rex/kernel/xam/private.h>
+ #include <rex/logging.h>
+@@ -185,6 +186,15 @@ u32 XGetGameRegion_entry() {
+ }
+ 
+ u32 XGetLanguage_entry() {
++  if (rex::cvar::HasNonDefaultValue("user_language")) {
++    const std::string val = rex::cvar::GetFlagByName("user_language");
++    if (!val.empty()) {
++      return static_cast<u32>(std::stoul(val));
++    }
++  }
++#if REX_PLATFORM_ANDROID
++  return uint32_t(XLanguage::kSpanish);
++#else
+   auto desired_language = XLanguage::kEnglish;
+ 
+   // Switch the language based on game region.
+@@ -198,6 +208,7 @@ u32 XGetLanguage_entry() {
+   // Add more overrides?
+ 
+   return uint32_t(desired_language);
++#endif
+ }
+ 
+ u32 XamGetCurrentTitleId_entry() {
 diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
 index a644dd5..3a400fd 100644
 --- a/src/ui/CMakeLists.txt

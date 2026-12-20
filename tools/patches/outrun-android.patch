@@ -794,6 +794,39 @@ index 14763ec..481ff51 100644
      }
      result->Release();
      return SUCCEEDED(status) && !dxil.empty();
+diff --git a/src/pc_menu.cpp b/src/pc_menu.cpp
+index 48f7104..b77a604 100644
+--- a/src/pc_menu.cpp
++++ b/src/pc_menu.cpp
+@@ -44,6 +44,20 @@ bool leaderboardInstalled = false;
+ bool pauseInstalled = false;
+ bool mainMenuInstalled = false;
+ constexpr Text kFrontendTexts[] = {
++#if defined(__ANDROID__)
++    {0xEC856A99,"Clasificación local"},
++    {0x7B52EE25,"Puntuaciones locales"},
++    {0x32874472,"Color"},   // NewMM (LAN lobby footer)
++    {0x58696AFD,"Color"},   // TRC (car select footer)
++    {0x8B979764,"Mis puntuaciones"},
++    {0xC09E7C33,"Ver puntuaciones guardadas en este dispositivo."},
++    {0x07855DE7,"Ver puntuaciones de un jugador\nguardadas en este dispositivo."},
++    {0xB8D5A680,"Las clasificaciones multijugador no están\ndisponibles en partidas LAN."},
++    // Main menu B (TRC): the game's return to the console's library, which
++    // now closes the game (exit_game.cpp).
++    {0xC99563C8,"Salir del juego"},
++    {0xD5BAC512,"¿Salir de OutRun Online Arcade?"},
++#else
+     {0xEC856A99,"Local Leaderboards"},
+     {0x7B52EE25,"Local Scores"},
+     {0x32874472,"Color"},   // NewMM (LAN lobby footer)
+@@ -56,6 +70,7 @@ constexpr Text kFrontendTexts[] = {
+     // now closes the game (exit_game.cpp).
+     {0xC99563C8,"Exit Game"},
+     {0xD5BAC512,"Exit OutRun Online Arcade?"},
++#endif
+ };
+ std::array<uint32_t,std::size(kFrontendTexts)> frontendTextAddresses{};
+ uint32_t keyboardStartText=0;
 diff --git a/src/portable_app.h b/src/portable_app.h
 index 2b089ef..6d936ea 100644
 --- a/src/portable_app.h
