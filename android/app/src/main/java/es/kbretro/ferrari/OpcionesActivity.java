@@ -166,7 +166,6 @@ public final class OpcionesActivity extends Activity {
                 toml("Sincronización vertical", "vsync", new String[] { "No", "Sí" }, new String[] { "false", "true" });
                 toml("Consultas de oclusión (destello solar)", "occlusion_query_enable", new String[] { "No", "Sí" },
                         new String[] { "false", "true" });
-                toml("Contador de FPS", "show_fps", new String[] { "No", "Sí" }, new String[] { "false", "true" });
                 toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
                         new String[] { "0", "1", "2", "3" });
                 nota(Ajustes.hayPlume(c)

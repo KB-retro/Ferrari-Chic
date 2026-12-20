@@ -46,6 +46,10 @@ final class Ajustes {
         } else if (!prefs(c).getString("perfil_soc", "").equals(perfilSoC())) {
             aplicarPerfilRecomendado(c);
         }
+        if (!prefs(c).getBoolean("aspecto_auto_v1", false)) {
+            poner(c, "outrun_aspect_ratio", aspectoRecomendado(c));
+            prefs(c).edit().putBoolean("aspecto_auto_v1", true).apply();
+        }
         // Renderizador: usar siempre Plume (el nativo del port de PC) cuando el APK lo trae.
         boolean plume = hayPlume(c);
         if (plume) copiarNativo(c);
@@ -107,11 +111,25 @@ final class Ajustes {
         poner(c, "gpu_native_msaa", "1");
         poner(c, "outrun_hud", "2");
         poner(c, "occlusion_query_enable", "sd8g2".equals(perfil) ? "true" : "false");
-        poner(c, "outrun_aspect_ratio", "0");
+        poner(c, "outrun_aspect_ratio", aspectoRecomendado(c));
         poner(c, "vsync", "true");
         poner(c, "show_fps", "false");
         poner(c, "outrun_frame_rate", "60");
-        prefs(c).edit().putString("perfil_soc", perfil).apply();
+        prefs(c).edit().putString("perfil_soc", perfil).putBoolean("aspecto_auto_v1", true).apply();
+    }
+
+    /** Devuelve "1" (4:3) si la pantalla es ~4:3 o 3:2, o "0" (16:9) si es panorámica. */
+    static String aspectoRecomendado(Context c) {
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        android.view.WindowManager wm = (android.view.WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
+        if (wm != null && wm.getDefaultDisplay() != null) {
+            wm.getDefaultDisplay().getRealMetrics(dm);
+        } else {
+            dm = c.getResources().getDisplayMetrics();
+        }
+        int w = Math.max(dm.widthPixels, dm.heightPixels);
+        int h = Math.min(dm.widthPixels, dm.heightPixels);
+        return h > 0 && ((double) w / h) <= 1.55 ? "1" : "0";
     }
 
     /** ¿Este APK trae Plume (libdxcompiler.so y la lista de pipelines)? */
