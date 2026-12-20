@@ -242,7 +242,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..f96a7f5 100644
+index 5b856b6..918413b 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -154,23 +154,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
@@ -501,28 +501,36 @@ index 5b856b6..f96a7f5 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6145,20 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6145,28 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
-+  if (ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-+      !sources.empty() && sources[0].stride == 28 && vcount == 4) {
++  if (ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0]) {
 +    uint32_t f[6];
 +    for (int i = 0; i < 6; ++i) f[i] = g32(g_textures[0] + 28 + i * 4);
 +    auto it = g.textures_by_fetch.find(fnv1a(reinterpret_cast<const uint8_t*>(f), sizeof(f)));
-+    if (it != g.textures_by_fetch.end() && it->second.texture && it->second.hud_mode < 0 &&
-+        !hud::find(it->second.content)) {
-+      const uint32_t w = (f[2] & 0x1FFF) + 1, h = ((f[2] >> 13) & 0x1FFF) + 1;
-+      if (hud::scale_for(w, h) >= 2) {
-+        hud::register_dynamic_hud(it->second.content);
-+        it->second.hud_mode = 0;
++    if (it != g.textures_by_fetch.end()) {
++      static uint64_t g_last_race_hud_frame = 0;
++      const uint64_t ch = it->second.content;
++      if (ch == 0x1EF05844465FA269ull || ch == 0x97FFAFBB9F525669ull) {
++        g_last_race_hud_frame = g.frames;
++      }
++      if (hud::mode() == 3 && g_last_race_hud_frame > 0 && g.frames - g_last_race_hud_frame <= 2) {
++        return;
++      }
++      if (it->second.texture && it->second.hud_mode < 0 && !hud::find(ch)) {
++        const uint32_t w = (f[2] & 0x1FFF) + 1, h = ((f[2] >> 13) & 0x1FFF) + 1;
++        if (hud::scale_for(w, h) >= 2) {
++          hud::register_dynamic_hud(ch);
++          it->second.hud_mode = 0;
++        }
 +      }
 +    }
 +  }
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -8799,8 +8891,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +8899,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -533,7 +541,7 @@ index 5b856b6..f96a7f5 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -9106,21 +9198,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9206,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -562,7 +570,7 @@ index 5b856b6..f96a7f5 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9224,7 +9316,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9324,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -571,7 +579,7 @@ index 5b856b6..f96a7f5 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9473,8 @@ void close_open_query() {
+@@ -9381,6 +9481,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -580,7 +588,7 @@ index 5b856b6..f96a7f5 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9500,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9508,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.

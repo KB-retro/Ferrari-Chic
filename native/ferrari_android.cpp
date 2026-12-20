@@ -224,6 +224,16 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_pausar(JNIEnv*, jclass,
   }
 }
 
+JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_ajustar(JNIEnv* env, jclass, jstring clave,
+                                                             jstring valor) {
+  if (!clave || !valor) return;
+  const char* k = env->GetStringUTFChars(clave, nullptr);
+  const char* v = env->GetStringUTFChars(valor, nullptr);
+  if (k && v) rex::cvar::SetFlagByName(k, v);
+  if (k) env->ReleaseStringUTFChars(clave, k);
+  if (v) env->ReleaseStringUTFChars(valor, v);
+}
+
 JNIEXPORT jboolean JNICALL Java_es_kbretro_ferrari_Nativo_decodificarXma(
     JNIEnv* env, jclass, jstring xma, jstring wav) {
   if (!xma || !wav) return JNI_FALSE;

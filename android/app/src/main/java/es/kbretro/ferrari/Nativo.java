@@ -15,6 +15,8 @@ final class Nativo {
     static native void pulsar(int botones, int ms);
     /** Pausa o reanuda de forma real el juego y el audio cuando se abre el menú rápido. */
     static native void pausar(boolean pausar);
+    /** Actualiza un cvar del juego en vivo sin reiniciar. */
+    static native void ajustar(String clave, String valor);
     /** Decodifica una pista .xma del juego a .wav para reproducirla en el lanzador. */
     static native boolean decodificarXma(String xmaPath, String wavPath);
 

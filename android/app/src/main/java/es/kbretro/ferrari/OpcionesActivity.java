@@ -114,6 +114,10 @@ public final class OpcionesActivity extends Activity {
         Context c = this;
         switch (seccion) {
             case 0:
+                fila("Contador de FPS", new String[] { "No", "Sí" }, new Valor() {
+                    public int leer() { return Ajustes.leer(c, "show_fps", "false").equals("true") ? 1 : 0; }
+                    public void poner(int v) { Ajustes.poner(c, "show_fps", v == 1 ? "true" : "false"); }
+                });
                 fila("Música del lanzador", new String[] { "No", "Sí" }, new Valor() {
                     public int leer() { return Ajustes.musica(c) ? 1 : 0; }
                     public void poner(int v) { Ajustes.prefs(c).edit().putBoolean("musica", v == 1).apply(); }
