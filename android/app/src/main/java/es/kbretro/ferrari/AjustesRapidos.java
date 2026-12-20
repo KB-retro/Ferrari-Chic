@@ -16,7 +16,7 @@ import android.widget.TextView;
 /** Ajustes compactos dentro de la partida: los cambios en vivo se aplican al instante
  *  mediante Nativo.ajustar y solo se avisa de reiniciar en los que realmente lo exigen. */
 final class AjustesRapidos {
-    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Rendimiento" };
+    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Rendimiento", "Trucos" };
 
     private interface Valor { int leer(); void poner(int v); }
 
@@ -222,13 +222,32 @@ final class AjustesRapidos {
                     }
                 });
                 break;
-            default:
+            case 3:
                 fila("Rendimiento sostenido", new String[] { "No", "Sí" }, new Valor() {
                     public int leer() { return Ajustes.rendimientoSostenido(c) ? 1 : 0; }
                     public void poner(int v) {
                         Ajustes.prefs(c).edit().putBoolean("sostenido", v == 1).apply();
                         try { act.getWindow().setSustainedPerformanceMode(v == 1); }
                         catch (RuntimeException ignored) { }
+                    }
+                });
+                break;
+            default:
+                toml("Tiempo infinito", "gpu_native_test_timer", new String[] { "No", "Sí" },
+                        new String[] { "0", "1" }, false);
+                fila("Acelerador automático", new String[] { "No", "Sí" }, new Valor() {
+                    public int leer() { return Ajustes.prefs(c).getBoolean("truco_gas", false) ? 1 : 0; }
+                    public void poner(int v) {
+                        Ajustes.prefs(c).edit().putBoolean("truco_gas", v == 1).apply();
+                        Nativo.ajustar("outrun_cheat_gas", v == 1 ? "true" : "false");
+                    }
+                });
+                fila("Velocidad del juego", new String[] { "1x (Normal)", "1.25x", "1.5x", "2x" }, new Valor() {
+                    public int leer() { return Ajustes.prefs(c).getInt("truco_vel", 0); }
+                    public void poner(int v) {
+                        Ajustes.prefs(c).edit().putInt("truco_vel", v).apply();
+                        String[] s = { "1.0", "1.25", "1.5", "2.0" };
+                        Nativo.ajustar("outrun_cheat_speed", s[v]);
                     }
                 });
                 break;

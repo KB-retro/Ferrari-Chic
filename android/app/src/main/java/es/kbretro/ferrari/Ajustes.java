@@ -106,7 +106,7 @@ final class Ajustes {
         }
         poner(c, "gpu_native_msaa", "1");
         poner(c, "outrun_hud", "2");
-        poner(c, "occlusion_query_enable", "false");
+        poner(c, "occlusion_query_enable", "sd8g2".equals(perfil) ? "true" : "false");
         poner(c, "outrun_aspect_ratio", "0");
         poner(c, "vsync", "true");
         poner(c, "show_fps", "false");

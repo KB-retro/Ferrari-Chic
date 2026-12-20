@@ -63,6 +63,11 @@ public final class JuegoActivity extends SDLActivity {
         elegirFrecuencia();
         Nativo.vibracion = new Vibracion(this);
         Nativo.vibracion.nivel(Ajustes.vibracion(this));
+        try {
+            if (Ajustes.prefs(this).getBoolean("truco_gas", false)) Nativo.ajustar("outrun_cheat_gas", "true");
+            int tv = Ajustes.prefs(this).getInt("truco_vel", 0);
+            if (tv > 0 && tv <= 3) Nativo.ajustar("outrun_cheat_speed", new String[] { "1.0", "1.25", "1.5", "2.0" }[tv]);
+        } catch (UnsatisfiedLinkError ignored) { }
         iniciarAdpf();
 
         tactiles = new ControlesTactiles(this);

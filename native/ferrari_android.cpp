@@ -16,11 +16,13 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
 
 #include <rex/audio/audio_system.h>
+#include <rex/chrono/clock.h>
 #include <rex/cvar.h>
 #include <rex/input/input.h>
 #include <rex/input/input_driver.h>
@@ -53,6 +55,7 @@ std::atomic<uint32_t> g_brake{0};     // 0..255
 std::atomic<uint32_t> g_pulse{0};     // botones que se sueltan solos
 std::atomic<int64_t> g_pulse_until{0};
 std::atomic<uint32_t> g_packet{0};
+std::atomic<bool> g_auto_gas{false};
 
 JavaVM* g_vm = nullptr;
 jclass g_nativo = nullptr;
@@ -114,8 +117,11 @@ class TouchInput final : public rex::input::InputDriver {
     std::memset(state, 0, sizeof(*state));
     state->packet_number = g_packet.load(std::memory_order_relaxed);
     state->gamepad.buttons = static_cast<uint16_t>(buttons);
-    state->gamepad.left_trigger = static_cast<uint8_t>(g_brake.load(std::memory_order_relaxed));
-    state->gamepad.right_trigger = static_cast<uint8_t>(g_gas.load(std::memory_order_relaxed));
+    const uint32_t brake = g_brake.load(std::memory_order_relaxed);
+    uint32_t gas = g_gas.load(std::memory_order_relaxed);
+    if (g_auto_gas.load(std::memory_order_relaxed) && brake < 20) gas = 255;
+    state->gamepad.left_trigger = static_cast<uint8_t>(brake);
+    state->gamepad.right_trigger = static_cast<uint8_t>(gas);
     state->gamepad.thumb_lx = static_cast<int16_t>(g_steer.load(std::memory_order_relaxed));
     return X_ERROR_SUCCESS;
   }
@@ -218,7 +224,16 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_ajustar(JNIEnv* env, jclas
   if (!clave || !valor) return;
   const char* k = env->GetStringUTFChars(clave, nullptr);
   const char* v = env->GetStringUTFChars(valor, nullptr);
-  if (k && v) rex::cvar::SetFlagByName(k, v);
+  if (k && v) {
+    if (std::strcmp(k, "outrun_cheat_gas") == 0) {
+      g_auto_gas.store(std::strcmp(v, "true") == 0, std::memory_order_relaxed);
+    } else if (std::strcmp(k, "outrun_cheat_speed") == 0) {
+      const double spd = std::clamp(std::atof(v), 1.0, 2.0);
+      rex::chrono::Clock::set_guest_time_scalar(spd);
+    } else {
+      rex::cvar::SetFlagByName(k, v);
+    }
+  }
   if (k) env->ReleaseStringUTFChars(clave, k);
   if (v) env->ReleaseStringUTFChars(valor, v);
 }

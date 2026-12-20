@@ -19,7 +19,7 @@ import android.widget.TextView;
 public final class OpcionesActivity extends Activity {
     static final String SECCION = "seccion";
     static final String EN_JUEGO = "en_juego";
-    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Rendimiento", "Créditos" };
+    private static final String[] SECCIONES = { "Juego", "Imagen", "Controles", "Rendimiento", "Trucos", "Créditos" };
 
     private int seccion;
     private boolean enJuego, necesitaReinicio, reiniciarAlSalir;
@@ -194,6 +194,16 @@ public final class OpcionesActivity extends Activity {
                 nota("Evita bajones por calor en sesiones largas, a cambio de algo menos de potencia máxima.");
                 restablecer();
                 break;
+            case 4:
+                toml("Tiempo infinito", "gpu_native_test_timer", new String[] { "No", "Sí" },
+                        new String[] { "0", "1" });
+                fila("Acelerador automático", new String[] { "No", "Sí" }, new Valor() {
+                    public int leer() { return Ajustes.prefs(OpcionesActivity.this).getBoolean("truco_gas", false) ? 1 : 0; }
+                    public void poner(int v) { Ajustes.prefs(OpcionesActivity.this).edit().putBoolean("truco_gas", v == 1).apply(); }
+                });
+                fila("Velocidad del juego", new String[] { "1x (Normal)", "1.25x", "1.5x", "2x" }, pref("truco_vel", 0));
+                nota("Los trucos se pueden activar o desactivar en vivo desde el menú rápido.");
+                break;
             default:
                 nota("OutRun Online Arcade · Android Edition\n@Cerebrosolido · KB-retro\n\n"
                         + "Recomp de PC: CaiusCodes (OutRun Online Arcade XBLA PC Recomp)\n"
@@ -281,7 +291,17 @@ public final class OpcionesActivity extends Activity {
                     break;
                 case 2: e.remove("tactiles").remove("direccion").remove("opacidad").remove("vibracion_tactil"); break;
                 case 3: e.remove("sostenido"); break;
-                default: break;
+                case 4:
+                toml("Tiempo infinito", "gpu_native_test_timer", new String[] { "No", "Sí" },
+                        new String[] { "0", "1" });
+                fila("Acelerador automático", new String[] { "No", "Sí" }, new Valor() {
+                    public int leer() { return Ajustes.prefs(OpcionesActivity.this).getBoolean("truco_gas", false) ? 1 : 0; }
+                    public void poner(int v) { Ajustes.prefs(OpcionesActivity.this).edit().putBoolean("truco_gas", v == 1).apply(); }
+                });
+                fila("Velocidad del juego", new String[] { "1x (Normal)", "1.25x", "1.5x", "2x" }, pref("truco_vel", 0));
+                nota("Los trucos se pueden activar o desactivar en vivo desde el menú rápido.");
+                break;
+            default: break;
             }
             e.apply();
             mostrar();
