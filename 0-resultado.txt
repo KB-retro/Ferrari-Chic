@@ -1,0 +1,2 @@
+-rwxr-xr-x 1 runner runner 466880432 Dec 18 23:49 build/dxc-android/lib/libdxcompiler.so
+commit ebe2f0a57d0822e57830b8ef86a45941672b6164  run 50851492361  2026-12-21T16:55:14Z
