@@ -35,6 +35,7 @@ public final class JuegoActivity extends SDLActivity {
     private boolean juegoPausado;
     private android.os.PerformanceHintManager.Session adpf;
     private android.net.wifi.WifiManager.MulticastLock multicastLock;
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
     private final Handler adpfHandler = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
@@ -94,12 +95,6 @@ public final class JuegoActivity extends SDLActivity {
 
     private void detectarRedLan() {
         try {
-            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-            if (wm != null) {
-                multicastLock = wm.createMulticastLock("ferrari-lan");
-                multicastLock.setReferenceCounted(false);
-                multicastLock.acquire();
-            }
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
             if (cm != null) {
                 android.net.LinkProperties lp = cm.getLinkProperties(cm.getActiveNetwork());
@@ -119,7 +114,21 @@ public final class JuegoActivity extends SDLActivity {
                     }
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            android.util.Log.w("Ferrari", "lan ip", t);
+        }
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (wm != null) {
+                multicastLock = wm.createMulticastLock("ferrari-lan");
+                multicastLock.setReferenceCounted(false);
+                multicastLock.acquire();
+                wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "ferrari-wifi");
+                wifiLock.setReferenceCounted(false);
+                wifiLock.acquire();
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("Ferrari", "wifi lock", t);
         }
     }
 
@@ -344,6 +353,10 @@ public final class JuegoActivity extends SDLActivity {
         if (multicastLock != null && multicastLock.isHeld()) {
             try { multicastLock.release(); } catch (RuntimeException ignored) { }
             multicastLock = null;
+        }
+        if (wifiLock != null && wifiLock.isHeld()) {
+            try { wifiLock.release(); } catch (RuntimeException ignored) { }
+            wifiLock = null;
         }
         Nativo.vibracion = null;
         Nativo.logroOyente = null;

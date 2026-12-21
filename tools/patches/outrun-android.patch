@@ -7468,10 +7468,25 @@ index 9ecfedd..4c8a89a 100644
    wchar_t exe[MAX_PATH] = {};
    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
 diff --git a/src/lan_discovery.cpp b/src/lan_discovery.cpp
-index 12541c8..31a1c3b 100644
+index 12541c8..7c90506 100644
 --- a/src/lan_discovery.cpp
 +++ b/src/lan_discovery.cpp
-@@ -42,7 +42,17 @@ std::vector<NetworkInterface> LocalInterfaces() {
+@@ -9,10 +9,14 @@
+ #include <algorithm>
+ #include <array>
+ #include "lan_discovery.h"
++#include <rex/kernel/xam/netplay.h>
+ #include <chrono>
++#include <condition_variable>
+ #include <cctype>
+ #include <cstring>
++#include <deque>
+ #include <memory>
++#include <mutex>
+ #include <stdexcept>
+ 
+ namespace outrun::local_sessions {
+@@ -42,7 +46,17 @@ std::vector<NetworkInterface> LocalInterfaces() {
      uint32_t broadcast=prefix>=31?0:htonl(ntohl(address)|~mask);
      if(std::none_of(interfaces.begin(),interfaces.end(),[&](const auto& n){return n.address==address;}))interfaces.push_back({address,broadcast,label});
    }
@@ -7490,6 +7505,103 @@ index 12541c8..31a1c3b 100644
  }
  #else
  std::vector<NetworkInterface> LocalInterfaces() {
+@@ -81,7 +95,7 @@ std::vector<DiscoveryRoute> BuildDiscoveryRoutes(std::string_view sourceOverride
+   return routes;
+ }
+ std::vector<Match> DiscoverRoutes(std::span<const DiscoveryRoute> routes,size_t maximum,uint32_t timeoutMs) {
+-  if(!maximum||routes.empty())return {};Winsock winsock;maximum=std::min(maximum,size_t(16));timeoutMs=std::clamp(timeoutMs,1u,1500u);
++  if(!maximum||routes.empty())return {};Winsock winsock;maximum=std::min(maximum,size_t(16));timeoutMs=std::clamp(timeoutMs,1u,3000u);
+   struct Endpoint{std::unique_ptr<Socket> socket;DiscoveryRoute route;};std::vector<Endpoint> endpoints;
+   for(const auto& route:routes) {
+     auto s=std::make_unique<Socket>();s->value=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);if(s->value==INVALID_SOCKET)continue;
+@@ -125,5 +139,86 @@ std::vector<Match> DiscoverRoutes(std::span<const DiscoveryRoute> routes,size_t
+   }
+   return matches;
+ }
+-std::vector<Match> DiscoverLobbies(std::string_view sourceOverride,std::string_view hostOverride,size_t maximum){return DiscoverRoutes(BuildDiscoveryRoutes(sourceOverride,hostOverride),maximum);}
++std::vector<Match> DiscoverRelayLobbies(size_t maximum, uint32_t timeoutMs = 2000) {
++  namespace netplay = rex::kernel::xam::netplay;
++  if (!maximum || !netplay::RelayActive()) return {};
++  maximum = std::min(maximum, size_t(16));
++  struct Queue {
++    std::mutex mutex;
++    std::condition_variable cv;
++    std::deque<std::pair<uint32_t, std::vector<uint8_t>>> packets;
++  };
++  auto queue = std::make_shared<Queue>();
++  const uint16_t port = netplay::RelayEphemeralPort();
++  netplay::RelayListen(port, [queue](uint32_t src, uint16_t, const uint8_t* data, size_t size) {
++    std::lock_guard<std::mutex> lock(queue->mutex);
++    if (queue->packets.size() < 128) {
++      queue->packets.emplace_back(src, std::vector<uint8_t>(data, data + size));
++      queue->cv.notify_one();
++    }
++  });
++
++  constexpr uint8_t query[]{0x50, 0x44, 0x4D, 0x51, 0, 0, 0, 1};
++  constexpr uint8_t qosQuery[]{0x50, 0x44, 0x51, 0x51, 0, 0, 0, 1};
++  std::vector<Match> matches;
++  struct Pending { Match match; uint32_t sender; };
++  std::vector<Pending> pending;
++  const uint32_t bcast = htonl(INADDR_BROADCAST);
++  const auto start = std::chrono::steady_clock::now();
++  const auto deadline = start + std::chrono::milliseconds(timeoutMs);
++  auto nextSend = start;
++  int sends = 0;
++
++  while (std::chrono::steady_clock::now() < deadline && matches.size() < maximum) {
++    const auto now = std::chrono::steady_clock::now();
++    if (now >= nextSend && sends < 3) {
++      netplay::RelaySend(port, bcast, 3076, query, sizeof(query));
++      ++sends;
++      nextSend = start + std::chrono::milliseconds(sends * 300);
++    }
++    std::pair<uint32_t, std::vector<uint8_t>> item;
++    {
++      std::unique_lock<std::mutex> lock(queue->mutex);
++      if (queue->packets.empty()) {
++        queue->cv.wait_for(lock, std::chrono::milliseconds(50), [&] { return !queue->packets.empty(); });
++      }
++      if (queue->packets.empty()) continue;
++      item = std::move(queue->packets.front());
++      queue->packets.pop_front();
++    }
++    const uint32_t src = item.first;
++    const auto& pkt = item.second;
++    if (pkt.size() == 52 && Read32(pkt.data()) == 0x50445141 && Read32(pkt.data() + 4) == 1 &&
++        Read32(pkt.data() + 8) == 40 && pkt[12] == 0x87) {
++      auto candidate = std::find_if(pending.begin(), pending.end(),
++                                    [&](const Pending& p) { return p.sender == src; });
++      if (candidate != pending.end() &&
++          std::none_of(matches.begin(), matches.end(),
++                       [&](const Match& m) { return std::equal(m.info.begin(), m.info.begin() + 8, candidate->match.info.begin()); })) {
++        matches.push_back(candidate->match);
++      }
++      continue;
++    }
++    auto* bytes = reinterpret_cast<const uint8_t*>(&src);
++    auto match = ParseDiscovered(std::span(pkt.data(), pkt.size()), std::span<const uint8_t, 4>(bytes, 4));
++    if (!match) continue;
++    if (std::any_of(matches.begin(), matches.end(),
++                    [&](const Match& m) { return std::equal(m.info.begin(), m.info.begin() + 8, match->info.begin()); }))
++      continue;
++    match->address = Format(src);
++    if (std::none_of(pending.begin(), pending.end(), [&](const Pending& p) { return p.sender == src; })) {
++      if (pending.size() < 64) pending.push_back({*match, src});
++    }
++    netplay::RelaySend(port, src, 3076, qosQuery, sizeof(qosQuery));
++  }
++  netplay::RelayUnlisten(port);
++  return matches;
++}
++
++std::vector<Match> DiscoverLobbies(std::string_view sourceOverride,std::string_view hostOverride,size_t maximum){
++  if (rex::kernel::xam::netplay::RelayActive()) {
++    return DiscoverRelayLobbies(maximum);
++  }
++  return DiscoverRoutes(BuildDiscoveryRoutes(sourceOverride,hostOverride),maximum);
++}
+ }
 diff --git a/src/menu_pointer.cpp b/src/menu_pointer.cpp
 index b000bbd..d4337d1 100644
 --- a/src/menu_pointer.cpp
@@ -7509,6 +7621,334 @@ index b000bbd..d4337d1 100644
    return found!=scripts.end() && found->second==0x1C39026A && pc>=0x510 && pc<0x7E8;
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
+diff --git a/src/multiplayer_options.cpp b/src/multiplayer_options.cpp
+index 58c8d55..d9f4339 100644
+--- a/src/multiplayer_options.cpp
++++ b/src/multiplayer_options.cpp
+@@ -23,6 +23,7 @@
+ #include <cstring>
+ #include <memory>
+ #include <mutex>
++#include <thread>
+ 
+ namespace outrun::multiplayer {
+ namespace {
+@@ -58,15 +59,31 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
+  private:
+   rex::ui::Window* window_;
+   char name_[16]{};
++  char relay_[64]{};
++  char room_[16]{};
+   char host_[16]{};
+   bool showPing_=false,waitRelease_=true;
++  bool textInputActive_=false;
+   WORD previousButtons_=0;
+   int selected_=0;
+   bool focus_=false;
+   bool previousKeyboardNav_=false;
+   std::atomic<bool> mouseCancel_{false};
+   std::string error_;
++  void SyncTextInput(bool want) {
++#if defined(__ANDROID__)
++    if (want == textInputActive_) return;
++    textInputActive_ = want;
++    if (SDL_Window* w = outrun::compat::GameWindow()) {
++      if (want) SDL_StartTextInput(w);
++      else SDL_StopTextInput(w);
++    }
++#else
++    (void)want;
++#endif
++  }
+   void Dismiss() {
++    SyncTextInput(false);
+     outrun::pointer::Clear();
+     ImGui::CloseCurrentPopup();modal=false;
+     if(!previousKeyboardNav_)GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+@@ -74,25 +91,42 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
+   }
+   bool Accept() {
+     error_=ValidateName(name_);
++    if(error_.empty())error_=ValidateRelayServer(relay_);
++    if(error_.empty())error_=ValidateRoom(room_);
+     if(error_.empty())error_=ValidateHostAddress(host_);
+     if (!error_.empty())return false;
+     try {
+-      Preferences next{name_,showPing_,host_,true};
++      Preferences next;
++      next.name=name_;
++      next.showPing=showPing_;
++      next.hostAddress=host_;
++      next.hostAddressSpecified=true;
++      next.relayServer=relay_;
++      next.relayServerSpecified=true;
++      next.room=room_[0] ? std::string(room_) : std::string("public");
++      next.roomSpecified=true;
+       {std::lock_guard lock(stateMutex);next.localName=saved.localName;}  // (set at the Ranking screen)
+       SavePreferences(settingsPath,next);
+       rex::cvar::SetFlagByName("net_player_name",next.name);
+       rex::cvar::SetFlagByName("net_join_address",next.hostAddress);
++      rex::cvar::SetFlagByName("net_relay_server",next.relayServer);
++      rex::cvar::SetFlagByName("net_room",next.room);
++      rex::kernel::xam::netplay::SetOnlineMode(!next.relayServer.empty());
++      if(!next.relayServer.empty()) {
++        std::thread([] { rex::kernel::xam::netplay::StartOnline(); }).detach();
++      }
+       {
+         std::lock_guard lock(stateMutex);
+         if(next.name!=saved.name)namePending=true;
+         saved=next;
+         if(ping)ping->Enable(next.showPing);
+       }
+-      REXLOG_INFO("Multiplayer Options saved; Show Ping {}",showPing_ ? "on":"off");
++      REXLOG_INFO("Multiplayer Options saved; Relay '{}' Room '{}' Show Ping {}",
++                  next.relayServer, next.room, showPing_ ? "on":"off");
+       return true;
+     } catch(const std::exception& e) {
+       REXLOG_ERROR("Multiplayer Options save failed: {}",e.what());
+-      error_="Could not save. Your previous settings are unchanged.";
++      error_="No se pudo guardar. Se mantienen los ajustes anteriores.";
+       return false;
+     }
+   }
+@@ -114,20 +148,24 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
+         std::memset(name_,0,sizeof(name_));
+         std::memcpy(name_,saved.name.data(),std::min(saved.name.size(),size_t(15)));
+         showPing_=saved.showPing;
++        std::memset(relay_,0,sizeof(relay_));
++        std::memcpy(relay_,saved.relayServer.data(),std::min(saved.relayServer.size(),sizeof(relay_)-1));
++        std::memset(room_,0,sizeof(room_));
++        std::memcpy(room_,saved.room.data(),std::min(saved.room.size(),size_t(15)));
+         std::memset(host_,0,sizeof(host_));std::memcpy(host_,saved.hostAddress.data(),std::min(saved.hostAddress.size(),size_t(15)));
+       }
+       error_.clear();selected_=0;focus_=true;waitRelease_=true;previousButtons_=0;
+       previousKeyboardNav_=(io.ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard)!=0;
+       io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+       modal=true;
+-      ImGui::OpenPopup("Multiplayer Options");
++      ImGui::OpenPopup("Opciones Multijugador");
+     }
+     const float scale=std::clamp(io.DisplaySize.y/720.0f,0.8f,1.5f);
+     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x/2,io.DisplaySize.y/2),ImGuiCond_Always,ImVec2(.5f,.5f));
+-    ImGui::SetNextWindowSize(ImVec2(std::min(640.f*scale,io.DisplaySize.x-24),0),ImGuiCond_Always);
++    ImGui::SetNextWindowSize(ImVec2(std::min(680.f*scale,io.DisplaySize.x-24),0),ImGuiCond_Always);
+     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(24*scale,20*scale));
+     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(10*scale,8*scale));
+-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(12*scale,14*scale));
++    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(12*scale,12*scale));
+     ImGui::PushStyleColor(ImGuiCol_PopupBg,ImVec4(.025f,.13f,.24f,1));
+     ImGui::PushStyleColor(ImGuiCol_TitleBgActive,ImVec4(.0f,.42f,.69f,1));
+     ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.025f,.28f,.49f,1));
+@@ -136,59 +174,73 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
+     ImGui::PushStyleColor(ImGuiCol_CheckMark,ImVec4(1,.71f,.08f,1));
+     ImGui::PushStyleColor(ImGuiCol_Border,ImVec4(.1f,.65f,.9f,1));
+     ImGui::PushStyleColor(ImGuiCol_Separator,ImVec4(.08f,.35f,.55f,1));
+-    if(ImGui::BeginPopupModal("Multiplayer Options",nullptr,
++    if(ImGui::BeginPopupModal("Opciones Multijugador",nullptr,
+           ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove)) {
+-      ImGui::SetWindowFontScale(1.65f*scale);
++      ImGui::SetWindowFontScale(1.55f*scale);
+       const WORD buttons=Buttons();
+       if(!buttons)waitRelease_=false;
+       const WORD pressed=waitRelease_ ? 0 : WORD(buttons & ~previousButtons_);
+       previousButtons_=buttons;
+-      if(pressed & XINPUT_GAMEPAD_DPAD_DOWN){selected_=(selected_+1)%5;focus_=true;}
+-      if(pressed & XINPUT_GAMEPAD_DPAD_UP){selected_=(selected_+4)%5;focus_=true;}
+-      // Backspace remains text editing in the name/address fields; elsewhere
+-      // it backs out like B. Enter/Space already activate ImGui navigation.
++      if(pressed & XINPUT_GAMEPAD_DPAD_DOWN){selected_=(selected_+1)%7;focus_=true;}
++      if(pressed & XINPUT_GAMEPAD_DPAD_UP){selected_=(selected_+6)%7;focus_=true;}
+       bool cancel=(pressed & XINPUT_GAMEPAD_B) || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+           (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Backspace));
+       bool accept=false;
+       const bool activate=(pressed & XINPUT_GAMEPAD_A)!=0;
+-      ImGui::TextUnformatted("Online Name");
++      ImGui::TextUnformatted("Nombre online");
+       ImGui::SameLine(235*scale);
+       ImGui::SetNextItemWidth(-1);
+       if(focus_ && selected_==0)ImGui::SetKeyboardFocusHere();
+       ImGui::InputText("##player_name",name_,sizeof(name_));
+       if(!focus_ && ImGui::IsItemFocused())selected_=0;
+-      ImGui::PushTextWrapPos(0.0f);ImGui::TextDisabled("1-15 characters, shown to other players. Use your keyboard to edit.");ImGui::PopTextWrapPos();
+       ImGui::Separator();
+-      ImGui::TextUnformatted("Your Local Address");
++      const auto status = rex::kernel::xam::netplay::Status();
++      ImGui::TextUnformatted("Estado");
+       ImGui::SameLine(235*scale);
+-      ImGui::TextUnformatted(addressText.c_str());
+-      ImGui::TextUnformatted("Show Ping");
++      if (status.connected) {
++        ImGui::Text("Online (%s)", status.address.c_str());
++      } else if (status.server_configured) {
++        ImGui::TextUnformatted("Conectando al servidor...");
++      } else {
++        ImGui::Text("LAN (%s)", addressText.c_str());
++      }
++      ImGui::TextUnformatted("Mostrar ping");
+       ImGui::SameLine(235*scale);
+       if(focus_ && selected_==1)ImGui::SetKeyboardFocusHere();
+       ImGui::Checkbox("##ping",&showPing_);
+       if(!focus_ && ImGui::IsItemFocused())selected_=1;
+-      ImGui::SameLine();ImGui::TextUnformatted(showPing_ ? "On":"Off");
++      ImGui::SameLine();ImGui::TextUnformatted(showPing_ ? "Sí":"No");
+       if(selected_==1 && (activate || (pressed & (XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT))))showPing_=!showPing_;
+       ImGui::Separator();
+-      ImGui::TextUnformatted("Host Address");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
++      ImGui::TextUnformatted("Servidor online");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
+       if(focus_ && selected_==2)ImGui::SetKeyboardFocusHere();
+-      ImGui::InputTextWithHint("##host_address","Automatic",host_,sizeof(host_));
++      ImGui::InputTextWithHint("##relay_server","host:30760 (vacío = LAN)",relay_,sizeof(relay_));
+       if(!focus_ && ImGui::IsItemFocused())selected_=2;
+-      ImGui::TextWrapped("Leave blank to find LAN lobbies automatically. If discovery fails, enter the host's IPv4 address.");
+-      if(!error_.empty())ImGui::TextWrapped("%s",error_.c_str());
+-      ImGui::Separator();
++      ImGui::TextUnformatted("Sala");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
+       if(focus_ && selected_==3)ImGui::SetKeyboardFocusHere();
+-      cancel|=ImGui::Button("Cancel",ImVec2(145*scale,0)) || (selected_==3 && activate);
++      ImGui::InputTextWithHint("##net_room","public",room_,sizeof(room_));
+       if(!focus_ && ImGui::IsItemFocused())selected_=3;
+-      ImGui::SameLine();
++      ImGui::TextUnformatted("IP anfitrión (LAN)");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
+       if(focus_ && selected_==4)ImGui::SetKeyboardFocusHere();
+-      accept=ImGui::Button("Accept",ImVec2(145*scale,0)) || (selected_==4 && activate) || (pressed & XINPUT_GAMEPAD_START);
++      ImGui::InputTextWithHint("##host_address","Automática",host_,sizeof(host_));
+       if(!focus_ && ImGui::IsItemFocused())selected_=4;
++      if(!error_.empty())ImGui::TextWrapped("%s",error_.c_str());
++      ImGui::Separator();
++      if(focus_ && selected_==5)ImGui::SetKeyboardFocusHere();
++      cancel|=ImGui::Button("Cancelar",ImVec2(145*scale,0)) || (selected_==5 && activate);
++      if(!focus_ && ImGui::IsItemFocused())selected_=5;
++      ImGui::SameLine();
++      if(focus_ && selected_==6)ImGui::SetKeyboardFocusHere();
++      accept=ImGui::Button("Aceptar",ImVec2(145*scale,0)) || (selected_==6 && activate) || (pressed & XINPUT_GAMEPAD_START);
++      if(!focus_ && ImGui::IsItemFocused())selected_=6;
+       focus_=false;
++      SyncTextInput(io.WantTextInput);
+       cancel|=mouseCancel_.exchange(false);
+       if(cancel)Dismiss();
+       else if(accept && Accept())Dismiss();
+       ImGui::EndPopup();
++    } else {
++      SyncTextInput(false);
+     }
+     ImGui::PopStyleColor(8);ImGui::PopStyleVar(3);
+     bool show=false;PingSnapshot sample;
+@@ -217,6 +269,12 @@ void Load(const std::filesystem::path& config) {
+   rex::cvar::SetFlagByName("net_player_name",saved.name);
+   if(saved.hostAddressSpecified)rex::cvar::SetFlagByName("net_join_address",saved.hostAddress);
+   else saved.hostAddress=rex::cvar::GetFlagByName("net_join_address");
++  if(saved.relayServerSpecified)rex::cvar::SetFlagByName("net_relay_server",saved.relayServer);
++  else saved.relayServer=rex::cvar::GetFlagByName("net_relay_server");
++  if(saved.roomSpecified)rex::cvar::SetFlagByName("net_room",saved.room);
++  else saved.room=rex::cvar::GetFlagByName("net_room");
++  if(saved.room.empty())saved.room="public";
++  rex::kernel::xam::netplay::SetOnlineMode(!saved.relayServer.empty());
+   if(Enabled()) {
+     // Older launcher configurations pinned a single interface, which also made
+     // the SDK responder bind only that address. Normal play now uses all active
+@@ -230,6 +288,9 @@ void Load(const std::filesystem::path& config) {
+ }
+ void Initialize(rex::ui::ImGuiDrawer* drawer,rex::ui::Window* window) {
+   if(!Enabled())return;
++  if(rex::kernel::xam::netplay::OnlineMode()) {
++    std::thread([] { rex::kernel::xam::netplay::StartOnline(); }).detach();
++  }
+   uint8_t xnaddr[36]{};
+   rex::kernel::xam::netplay::FillLocalXnAddr(xnaddr);
+   uint32_t local=0;std::memcpy(&local,xnaddr,4);
+diff --git a/src/multiplayer_settings.cpp b/src/multiplayer_settings.cpp
+index 2616a70..61b0b0e 100644
+--- a/src/multiplayer_settings.cpp
++++ b/src/multiplayer_settings.cpp
+@@ -36,6 +36,20 @@ std::string ValidateName(std::string_view name) {
+       return "Use letters, numbers, spaces, hyphens or underscores.";
+   return {};
+ }
++std::string ValidateRelayServer(std::string_view server) {
++  if (server.empty()) return {};
++  if (server.size() > 63) return "Máximo 63 caracteres para el servidor online.";
++  for (unsigned char c : server)
++    if (c <= ' ' || c == '"' || c == '\\') return "Dirección de servidor no válida.";
++  return {};
++}
++std::string ValidateRoom(std::string_view room) {
++  if (room.size() > 15) return "Máximo 15 caracteres para la sala.";
++  for (unsigned char c : room)
++    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
++      return "La sala solo admite letras, números, '-' y '_'.";
++  return {};
++}
+ std::string ValidateLocalName(std::string_view name) {
+   if (name.size() > 4) return "Use up to 4 letters or numbers for the local name.";
+   for (unsigned char c : name)
+@@ -56,7 +70,7 @@ std::string HighScoreInitials(const Preferences& preferences) {
+ }
+ std::optional<Preferences> LoadPreferences(const std::filesystem::path& path) {
+   if (!std::filesystem::exists(path)) return {};
+-  if (std::filesystem::file_size(path) > 1024) throw std::runtime_error("Multiplayer settings file is too large");
++  if (std::filesystem::file_size(path) > 4096) throw std::runtime_error("Multiplayer settings file is too large");
+   std::ifstream file(path);
+   if (!file) throw std::runtime_error("Cannot read multiplayer settings");
+   Preferences result;
+@@ -77,9 +91,14 @@ std::optional<Preferences> LoadPreferences(const std::filesystem::path& path) {
+       result.hostAddress=line.substr(16,line.size()-17);result.hostAddressSpecified=true;seen|=4;
+     } else if(line.starts_with("local_name = \"") && line.back()=='"' && !(seen&8)) {
+       result.localName=line.substr(14,line.size()-15);seen|=8;
++    } else if(line.starts_with("relay_server = \"") && line.back()=='"' && !(seen&16)) {
++      result.relayServer=line.substr(16,line.size()-17);result.relayServerSpecified=true;seen|=16;
++    } else if(line.starts_with("room = \"") && line.back()=='"' && !(seen&32)) {
++      result.room=line.substr(8,line.size()-9);result.roomSpecified=true;seen|=32;
+     } else throw std::runtime_error("Malformed multiplayer settings");
+   }
+   if (file.bad() || (seen&3) != 3 || !ValidateName(result.name).empty() || !ValidateHostAddress(result.hostAddress).empty() ||
++      !ValidateRelayServer(result.relayServer).empty() || !ValidateRoom(result.room).empty() ||
+       !ValidateLocalName(result.localName).empty())
+     throw std::runtime_error("Invalid multiplayer settings");
+   return result;
+@@ -87,10 +106,14 @@ std::optional<Preferences> LoadPreferences(const std::filesystem::path& path) {
+ static void WritePreferences(const std::filesystem::path& path, const Preferences& preferences, bool replace) {
+   if (const auto error = ValidateName(preferences.name); !error.empty()) throw std::runtime_error(error);
+   if (const auto error = ValidateHostAddress(preferences.hostAddress); !error.empty()) throw std::runtime_error(error);
++  if (const auto error = ValidateRelayServer(preferences.relayServer); !error.empty()) throw std::runtime_error(error);
++  if (const auto error = ValidateRoom(preferences.room); !error.empty()) throw std::runtime_error(error);
+   if (const auto error = ValidateLocalName(preferences.localName); !error.empty()) throw std::runtime_error(error);
+   const std::string bytes = "# OutRun multiplayer settings.\nplayer_name = \"" + preferences.name +
+       "\"\nshow_ping = " + (preferences.showPing ? "true\n" : "false\n") +
+       "host_address = \""+preferences.hostAddress+"\"\n" +
++      "relay_server = \""+preferences.relayServer+"\"\n" +
++      "room = \""+preferences.room+"\"\n" +
+       "local_name = \"" + preferences.localName + "\"\n";
+ #if !defined(_WIN32)
+   files::WriteStaged(path, bytes, replace, "Save multiplayer settings");
+diff --git a/src/multiplayer_settings.h b/src/multiplayer_settings.h
+index e53d052..cddae5e 100644
+--- a/src/multiplayer_settings.h
++++ b/src/multiplayer_settings.h
+@@ -10,14 +10,23 @@ struct Preferences {
+   bool showPing = false;
+   std::string hostAddress;
+   bool hostAddressSpecified = false;
++  std::string relayServer;
++  bool relayServerSpecified = false;
++  std::string room;
++  bool roomSpecified = false;
+   // Local high-score initials (up to 4 letters or digits); blank follows the
+   // online name above. Optional in the file (older files have none).
+   std::string localName;
+-  bool operator==(const Preferences& other) const {return name==other.name && showPing==other.showPing && hostAddress==other.hostAddress && localName==other.localName;}
++  bool operator==(const Preferences& other) const {
++    return name==other.name && showPing==other.showPing && hostAddress==other.hostAddress &&
++           relayServer==other.relayServer && room==other.room && localName==other.localName;
++  }
+ };
+ // Matches the game's 16-byte, zero-terminated gamertag buffer.
+ std::string ValidateName(std::string_view name);
+ std::string ValidateHostAddress(std::string_view address);
++std::string ValidateRelayServer(std::string_view server);
++std::string ValidateRoom(std::string_view room);
+ std::string ValidateLocalName(std::string_view name);
+ // The initials local high scores get: the local name, else the pool's local
+ // name for a pool online name, else the online name's first letters and
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
 index 5b856b6..b4af3ec 100644
 --- a/src/native_gpu.cpp
@@ -8423,7 +8863,7 @@ index 14763ec..481ff51 100644
      result->Release();
      return SUCCEEDED(status) && !dxil.empty();
 diff --git a/src/pc_menu.cpp b/src/pc_menu.cpp
-index 48f7104..eb0b90c 100644
+index 48f7104..1d5e14b 100644
 --- a/src/pc_menu.cpp
 +++ b/src/pc_menu.cpp
 @@ -44,6 +44,20 @@ bool leaderboardInstalled = false;
@@ -8460,13 +8900,13 @@ index 48f7104..eb0b90c 100644
  // Keep these separate from the port-owned PC Settings IDs.
  constexpr Text kLanTexts[] = {
 +#if defined(__ANDROID__)
-+    {outrun::multiplayer::kTitleId, "Opciones multijugador"},
-+    {outrun::multiplayer::kDescriptionId, "Nombre de jugador, dirección\nlocal y mostrar ping."},
-+    {0xC8CC09A1, "Partida LAN"}, {0xDD0432BD, "Partida LAN"},
-+    {0x6B436510, "Partida LAN"}, {0x7AA20A23, "Partida LAN"},
-+    {0x4FACF622, "Crear partida LAN"}, {0xA92CB7CB, "Crear partida LAN"},
-+    {0x0D047EB4, "Juega a OutRun en red local\no redes LAN virtuales."},
-+    {0xC13E7C11, "Juega a OutRun en red local\no redes LAN virtuales."},
++    {outrun::multiplayer::kTitleId, "Opciones Multijugador"},
++    {outrun::multiplayer::kDescriptionId, "Nombre online, servidor, sala\ny mostrar ping."},
++    {0xC8CC09A1, "Online"}, {0xDD0432BD, "Online"},
++    {0x6B436510, "Online"}, {0x7AA20A23, "Online"},
++    {0x4FACF622, "Crear partida Online"}, {0xA92CB7CB, "Crear partida Online"},
++    {0x0D047EB4, "Juega a OutRun online con otros\njugadores por internet."},
++    {0xC13E7C11, "Juega a OutRun online con otros\njugadores por internet."},
 +#else
      {outrun::multiplayer::kTitleId, "Multiplayer Options"},
      {outrun::multiplayer::kDescriptionId, "Player name, local address\nand ping display."},
