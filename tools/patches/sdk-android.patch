@@ -1319,9 +1319,3 @@ index 62d758b..05318fb 100644
      set(SDL_X11               ON  CACHE BOOL "" FORCE)
      set(SDL_WAYLAND           ON  CACHE BOOL "" FORCE)
      set(SDL_ALSA              ON  CACHE BOOL "" FORCE)
-diff --git a/thirdparty/FFmpeg b/thirdparty/FFmpeg
---- a/thirdparty/FFmpeg
-+++ b/thirdparty/FFmpeg
-@@ -1 +1 @@
--Subproject commit 0604b464c7cb4ebc94940cf1f324a3b26b87717c
-+Subproject commit 0604b464c7cb4ebc94940cf1f324a3b26b87717c-dirty
