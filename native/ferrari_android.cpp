@@ -3,11 +3,12 @@
 // - Mando táctil: un InputDriver de ReXGlue para el jugador 1 cuyo estado
 //   rellena la app (botones XInput, dirección analógica y gatillos). El
 //   InputSystem lo mezcla con el mando físico y el teclado.
-// - Vibración del juego hacia la app (Nativo.vibrar).
-//
-// - Sin el renderizador nativo (Plume) compilado, registra gpu_native = false: el
-//   recomp lo consulta para aplicar los arreglos propios del renderizador clásico
-//   (p. ej. los bucles de sonido del volante, audio_loop_suppression.cpp).
+// - Vibración del juego hacia la app (Nativo.vibrar) y avisos de logros.
+// - Ajustes rápidos de la partida (Nativo.ajustar / recargarAjustesPc): el cvar
+//   se cambia al momento y, si el menú de ajustes de PC lo aplica en vivo
+//   (filtro de imagen, FPS), igual que ese menú; pc-settings.toml lo escribe la
+//   app y la sesión del menú lo vuelve a leer.
+// - Plume (el renderizador nativo del port de PC) es el único renderizador.
 
 #include <jni.h>
 #include <android/log.h>
@@ -30,14 +31,10 @@
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 
+#include "../third_party/outrun/src/pc_menu.h"  // (ajustes de PC: ApplyLive, ReloadSettingsFromFile)
+
 #if !OUTRUN_HAS_NATIVE
-REXCVAR_DEFINE_BOOL(gpu_native, false, "GPU",
-                    "Renderer: on this Android build only the classic (emulated Xenos) renderer exists");
-// Defined in native_gpu.cpp on PC; the step counter (keyboard_context.cpp) and the test
-// pad (test_script.h) use them with either renderer.
-std::atomic<uint64_t> g_game_steps{0};
-std::atomic<int> g_test_checkpoints{-1};
-std::atomic<double> g_test_stage_seconds{0.0};
+#error "Ferrari-Chic necesita el renderizador nativo (Plume): falta DXC para Android (tools/dxc_android.sh)"
 #endif
 
 namespace {
@@ -266,12 +263,23 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_ajustar(JNIEnv* env, jclas
       const double spd = std::clamp(std::atof(v), 0.5, 2.0);
       g_cheat_speed.store(spd, std::memory_order_relaxed);
       SincronizarVelocidadOnline();
+    } else if (std::strcmp(k, "gpu_native") == 0 || std::strcmp(k, "gpu") == 0) {
+      // Plume en Vulkan siempre: no se cambia de renderizador desde la app.
     } else {
       rex::cvar::SetFlagByName(k, v);
+      // Lo que el menú de ajustes de PC aplica en vivo (p. ej. el filtro de imagen,
+      // que el presentador recoge en su hilo), se aplica igual que allí.
+      outrun::pc_menu::ApplyLive(k, v);
     }
   }
   if (k) env->ReleaseStringUTFChars(clave, k);
   if (v) env->ReleaseStringUTFChars(valor, v);
+}
+
+// La app ha escrito pc-settings.toml durante la partida: la sesión del menú de
+// ajustes de PC lo vuelve a leer, para que un «Aceptar» en ese menú no lo pise.
+JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_recargarAjustesPc(JNIEnv*, jclass) {
+  outrun::pc_menu::ReloadSettingsFromFile();
 }
 
 JNIEXPORT jboolean JNICALL Java_es_kbretro_ferrari_Nativo_decodificarXma(

@@ -37,9 +37,11 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
 - `GetExecutablePath` en Android = la .so (dladdr), porque los plugins GPU se cargan de su
   carpeta: el APK debe extraer las .so (`useLegacyPackaging = true`).
 - SDL3 compartido (`libSDL3.so`): el runtime y el juego usan la misma copia.
-- Plume (renderizador nativo del port de PC) en Android: `FERRARI_PLUME` se activa solo si existe
-  `build/dxc-android/lib/libdxcompiler.so` (`tools/dxc_android.sh`, DXC v1.8.2505.1 con el NDK; en la
-  caché de Actions con clave = hash del script). Sin `PLUME_SDL_VULKAN_ENABLED` en Android (camino
+- Plume (renderizador nativo del port de PC) es el ÚNICO renderizador (lo pidió el usuario: nada del
+  clásico). Sin `build/dxc-android/lib/libdxcompiler.so` (`tools/dxc_android.sh`, DXC v1.8.2505.1 con
+  el NDK; en la caché de Actions con clave = hash del script, y cada workflow lo compila si falta) no
+  compila ni CMake ni `compilar_nativo.sh`, y `auditar_apk.sh` rechaza el APK. En el juego, el menú de
+  ajustes de PC tiene Plume y Vulkan fijos y `gpu_native`/`gpu` de pc-settings.toml se ignoran. Sin `PLUME_SDL_VULKAN_ENABLED` en Android (camino
   ANativeWindow de Plume; dibuja fuera de pantalla y pasa la imagen al presentador del SDK).
   volk del SDK con `VOLK_STATIC_DEFINES=VK_USE_PLATFORM_ANDROID_KHR`. La app copia
   `native_pipelines.bin` y `hud/` (assets/nativo) junto a outrun.toml (`Ajustes.copiarNativo`).
@@ -48,13 +50,26 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
 - NDK = `$ANDROID_NDK_ROOT` del runner (r27, libc++ 18): `native/libcxx_compat.h` completa
   clock_cast, jthread/stop_token y from_chars de coma flotante (comprobado con try-compile).
   En local se reproduce con clang-18 + libc++-18-dev.
-- Sin Plume compilado, `native/ferrari_android.cpp` define `gpu_native=false` y los contadores
-  `g_game_steps`, `g_test_*` (en PC están en native_gpu.cpp).
+- `native/ferrari_android.cpp` exige `OUTRUN_HAS_NATIVE` (#error si no). Los ajustes rápidos de la
+  partida (Java) cambian el cvar con `Nativo.ajustar` (y lo que el menú de PC aplica en vivo, con
+  `pc_menu::ApplyLive`) y, tras escribir pc-settings.toml, `Nativo.recargarAjustesPc` hace que la
+  sesión del menú lo relea (si no, un «Aceptar» en ese menú lo pisaría).
+- Preferencias de la app: `PrefsCompartidas` (archivo con cerrojo, releído cuando cambia) en vez de
+  SharedPreferences con MODE_MULTI_PROCESS, porque las usan el lanzador y `:juego` a la vez.
+- Mali (RG 477M, Dimensity 8300): las texturas de color nuevas (destinos de resolve y targets) se
+  ponen a cero al crearlas (`zero_new_texture` en native_gpu.cpp): Vulkan las deja indefinidas y Mali
+  enseña basura donde el juego lee antes de escribir.
+- Relay online (`tools/relay/outrun_relay.py`): límites por IP y de difusiones, datos solo desde la
+  dirección registrada con PDRH. `net_relay_server` admite varios servidores separados por comas.
+- Versión: `apk.yml` fija `FERRARI_VERSION_NAME=0.1.<run_number>` (y `_CODE`); el APK sale como
+  `OutRun-Android-v0.1.N.apk` dentro de `OutRun-Android-v0.1.N-cifrado.zip` (artefacto del mismo nombre).
 - Mando táctil = InputDriver más (se mezcla con el mando y el teclado); avisos de botones de Xbox
   siempre (`controller_presence.h`); toques fuera de los botones llegan a SDL (ratón en menús).
 - El proceso `:juego` se cierra al terminar la partida (el runtime no se reinicia en el mismo proceso).
 - `apk.yml` se lanza a mano o con `[apk]` en el mensaje del commit subido a `desarrollo` (así usa la
   caché de DXC de esa rama). `comprobar.yml` usa ccache para el SDK, nunca para `outrun` (código generado).
 
-## Estado (19-12-2026)
-- Compila y empaqueta entero (APK ~30 MB con Plume). Falta la primera prueba en un dispositivo.
+## Estado (21-12-2026)
+- APK completo (~354 MB con el juego) probado por el usuario en Pixel 11, AYN Odin 2 Portal y
+  Anbernic RG 477M. En la RG 477M (Mali-G615, pantalla 4:3) sale una barra que destella arriba a la
+  derecha con las luces; pendiente de captura/registro (Opciones > Rendimiento > Compartir el registro).

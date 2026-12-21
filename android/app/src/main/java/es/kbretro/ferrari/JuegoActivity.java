@@ -40,6 +40,7 @@ public final class JuegoActivity extends SDLActivity {
 
     @Override protected void onCreate(Bundle b) {
         iniciadoEn = android.os.SystemClock.uptimeMillis();
+        Ajustes.enPartida = true;
         // Antes de cargar las bibliotecas: dónde están el juego, las partidas y outrun.toml.
         try {
             android.system.Os.setenv("FERRARI_DATA", Ajustes.carpeta(this).getAbsolutePath(), true);
@@ -76,6 +77,7 @@ public final class JuegoActivity extends SDLActivity {
             }
         } catch (UnsatisfiedLinkError ignored) { }
         iniciarAdpf();
+        adpfHandler.postDelayed(vigiaOnline, 1500);
 
         tactiles = new ControlesTactiles(this);
         mLayout.addView(tactiles, new ViewGroup.LayoutParams(-1, -1));
@@ -165,6 +167,22 @@ public final class JuegoActivity extends SDLActivity {
     }
 
     private long avisoOnlineEn = 0;
+    private boolean onlineAntes, salioEnOnline;
+
+    /** Al empezar una partida online: salir de la app pausa el juego y los demás jugadores
+     *  dejan de recibirlo (el relay lo da por perdido a los 20 s). */
+    private final Runnable vigiaOnline = new Runnable() {
+        @Override public void run() {
+            final boolean online = enOnlineActivo();
+            if (online && !onlineAntes && !isFinishing()) {
+                android.widget.Toast.makeText(JuegoActivity.this,
+                        "Partida online: si sales de la app, tu juego se pausa y los demás te perderán.",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+            onlineAntes = online;
+            adpfHandler.postDelayed(this, 1500);
+        }
+    };
 
     private boolean enOnlineActivo() {
         try { return Nativo.enPartidaMultijugador(); } catch (UnsatisfiedLinkError e) { return false; }
@@ -347,9 +365,15 @@ public final class JuegoActivity extends SDLActivity {
         if (tactiles != null) { tactiles.leerAjustes(); tactiles.reanudar(); actualizarTactiles(); }
         if (menu == null && ajustesDialog == null && logrosDialog == null) pausarJuego(false);
         Estilo.pantallaCompleta(this);
+        if (salioEnOnline) {
+            salioEnOnline = false;
+            android.widget.Toast.makeText(this, "Has salido durante la partida online: si tardaste, "
+                    + "puede que la partida siga sin ti.", android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override protected void onPause() {
+        if (enOnlineActivo()) salioEnOnline = true;
         pausarJuego(true);
         if (tactiles != null) tactiles.pausar();
         super.onPause();

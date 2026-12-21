@@ -96,8 +96,35 @@ final class Errores {
                 .show();
     }
 
-    /** Escribe el informe completo y devuelve las líneas clave para enseñarlas. */
+    /** Desde Opciones: el registro de la última partida (se cerrara bien o no), para
+     *  compartirlo y ver qué pasó (p. ej. un fallo de imagen). Las IP van tapadas. */
+    static void compartirUltimaPartida(final Activity a) {
+        final File informe = new File(new File(a.getCacheDir(), "registros"), "OutRun-registro-"
+                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".txt");
+        android.widget.Toast.makeText(a, "Preparando el registro…", android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                montarInforme(a, informe, 0, true);
+                a.runOnUiThread(() -> compartir(a, informe));
+            } catch (IOException | RuntimeException e) {
+                a.runOnUiThread(() -> android.widget.Toast.makeText(a, "No se pudo preparar el registro: " + e.getMessage(),
+                        android.widget.Toast.LENGTH_LONG).show());
+            }
+        }, "registro").start();
+    }
+
+    private static final java.util.regex.Pattern IP = java.util.regex.Pattern.compile(
+            "\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b");
+
+    private static String sinIp(String l) { return IP.matcher(l).replaceAll("x.x.x.x"); }
+
     private static String montarInforme(Context c, File informe, long desde) throws IOException {
+        return montarInforme(c, informe, desde, false);
+    }
+
+    /** Escribe el informe completo y devuelve las líneas clave para enseñarlas. `completo`:
+     *  los registros del juego enteros (hasta 20000 líneas cada uno) y las IP tapadas. */
+    private static String montarInforme(Context c, File informe, long desde, boolean completo) throws IOException {
         informe.getParentFile().mkdirs();
         List<String> logcat = new ArrayList<>();
         try {
@@ -134,20 +161,35 @@ final class Errores {
                     + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), "
                     + (android.os.Build.VERSION.SDK_INT >= 31 ? android.os.Build.SOC_MODEL : android.os.Build.HARDWARE) + "\n\n");
             if (fJava != null) w.write("==== Fallo de Java ====\n" + fJava + "\n\n");
+            final int max = completo ? 20000 : 400;
             for (File f : registros(Ajustes.carpeta(c), desde)) {
-                w.write("==== " + f.getName() + " (últimas líneas) ====\n");
-                List<String> lineas = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
-                for (String l : lineas.subList(Math.max(0, lineas.size() - 400), lineas.size())) w.write(l + "\n");
+                w.write("==== " + f.getName() + (completo ? "" : " (últimas líneas)") + " ====\n");
+                List<String> lineas = leerLineas(f);
+                for (String l : lineas.subList(Math.max(0, lineas.size() - max), lineas.size()))
+                    w.write((completo ? sinIp(l) : l) + "\n");
                 w.write("\n");
             }
             w.write("==== logcat ====\n");
-            for (String l : logcat) w.write(l + "\n");
+            for (String l : logcat) w.write((completo ? sinIp(l) : l) + "\n");
         }
         if (fJava != null) {
             String primera = fJava.split("\n", 3).length > 1 ? fJava.split("\n", 3)[1] : fJava;
             clave.insert(0, primera + "\n");
         }
         return clave.length() > 0 ? clave.toString().trim() : "No hay líneas de error en el registro; comparte el informe.";
+    }
+
+    /** Las líneas de un registro, aunque traiga bytes que no son UTF-8 válido. */
+    private static List<String> leerLineas(File f) throws IOException {
+        java.nio.charset.CharsetDecoder d = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE);
+        List<String> lineas = new ArrayList<>();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(f), d))) {
+            String l;
+            while ((l = r.readLine()) != null) lineas.add(l);
+        }
+        return lineas;
     }
 
     private static List<File> registros(File carpeta, long desde) {

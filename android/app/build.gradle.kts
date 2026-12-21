@@ -44,9 +44,11 @@ android {
         applicationId = "es.kbretro.ferrari"
         minSdk = 30
         targetSdk = 37
+        // La versión la fija el workflow del APK (FERRARI_VERSION_NAME / _CODE), la misma que
+        // lleva el nombre del archivo; fuera de Actions, 0.1.<ejecución> o 0.1.0.
         val runNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
-        versionCode = runNumber ?: 1
-        versionName = "0.1.${runNumber ?: 0}"
+        versionCode = providers.environmentVariable("FERRARI_VERSION_CODE").orNull?.toIntOrNull() ?: runNumber ?: 1
+        versionName = providers.environmentVariable("FERRARI_VERSION_NAME").orNull ?: "0.1.${runNumber ?: 0}"
         ndk { abiFilters += "arm64-v8a" }
     }
     // A fixed key keeps every build installable over the previous one.

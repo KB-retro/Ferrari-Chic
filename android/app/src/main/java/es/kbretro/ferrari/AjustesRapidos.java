@@ -154,16 +154,17 @@ final class AjustesRapidos {
                         return 2;
                     }
                     public void poner(int v) {
+                        // El renderizador fija el tamaño de sus imágenes al empezar: al reiniciar.
                         String[] pcts = { "50", "75", "100", "150", "200", "300" };
                         String[] scales = { "1", "1", "1", "1", "2", "3" };
                         Ajustes.poner(c, "gpu_native_scale_pct", pcts[v]);
                         Ajustes.poner(c, "resolution_scale", scales[v]);
-                        Nativo.ajustar("gpu_native_scale_pct", pcts[v]);
-                        Nativo.ajustar("resolution_scale", scales[v]);
+                        barraReinicio.setVisibility(View.VISIBLE);
                     }
                 });
+                // El juego elige su modo de vídeo (1280x720 o 1024x768) al arrancar: al reiniciar.
                 toml("Relación de aspecto", "outrun_aspect_ratio", new String[] { "16:9", "4:3" },
-                        new String[] { "0", "1" }, false);
+                        new String[] { "0", "1" }, true);
                 toml("Filtro de imagen", "outrun_present_filter",
                         new String[] { "No", "Nitidez (CAS)", "AMD FSR 1" }, new String[] { "0", "1", "2" }, false);
                 toml("Antialiasing (MSAA)", "gpu_native_msaa", new String[] { "No", "2x", "4x", "8x" },

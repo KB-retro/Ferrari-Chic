@@ -18,10 +18,14 @@ set(REXGLUE_OUTRUN_SPATIAL_FILTERS ON CACHE BOOL "" FORCE)
 # volk con las funciones de Android (Plume las enlaza a través de la copia del SDK).
 set(VOLK_STATIC_DEFINES "VK_USE_PLATFORM_ANDROID_KHR" CACHE STRING "" FORCE)
 # Renderizador nativo del port de PC (Plume, con XenosRecomp y DXC traduciendo los shaders
-# en el móvil): necesita libdxcompiler.so para Android (tools/dxc_android.sh).
-option(FERRARI_PLUME "Renderizador nativo Plume (necesita build/dxc-android/lib/libdxcompiler.so)" OFF)
+# en el móvil). Es el único renderizador del port: sin libdxcompiler.so para Android
+# (tools/dxc_android.sh) no se compila.
 set(OUTRUN_DXC_ANDROID_LIB "${CMAKE_CURRENT_SOURCE_DIR}/build/dxc-android/lib/libdxcompiler.so" CACHE FILEPATH "DXC arm64")
-set(OUTRUN_NATIVE_RENDERER ${FERRARI_PLUME} CACHE BOOL "" FORCE)
+if(NOT EXISTS "${OUTRUN_DXC_ANDROID_LIB}")
+    message(FATAL_ERROR "Falta DXC para Android (${OUTRUN_DXC_ANDROID_LIB}): sh tools/dxc_android.sh. "
+                        "Plume es el único renderizador de Ferrari-Chic.")
+endif()
+set(OUTRUN_NATIVE_RENDERER ON CACHE BOOL "" FORCE)
 
 if(NOT EXISTS "${REXSDK_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "Falta el SDK: sh tools/fetch_deps.sh")
@@ -69,7 +73,7 @@ endif()
 add_subdirectory(third_party/outrun)
 set_target_properties(outrun PROPERTIES C_COMPILER_LAUNCHER "" CXX_COMPILER_LAUNCHER "")
 
-# Puente con la app (mando táctil, vibración): native/ferrari_android.cpp.
+# Puente con la app (mando táctil, vibración, ajustes en partida): native/ferrari_android.cpp.
 target_sources(outrun PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/native/ferrari_android.cpp")
 # Cabeceras de imgui (en PC venían con el SDK instalado). Solo las cabeceras: el código de
 # imgui ya está dentro de librexruntime.so y una segunda copia tendría otro contexto.
@@ -77,6 +81,9 @@ target_include_directories(outrun PRIVATE "${REXSDK_DIR}/thirdparty/imgui")
 
 # Plume (renderizador nativo): en PC sus cabeceras de SDL3, imgui y RenderDoc venían del
 # SDK instalado (OUTRUN_SDK_PREFIX); aquí salen del SDK del mismo árbol.
+if(NOT TARGET outrun_native)
+    message(FATAL_ERROR "El recomp no generó el renderizador nativo (outrun_native): Plume es obligatorio")
+endif()
 if(TARGET outrun_native)
     set(_fc_includes "${REXSDK_DIR}/thirdparty/imgui" "${REXSDK_DIR}/thirdparty/renderdoc"
         "${REXSDK_DIR}/thirdparty/sdl3/include")

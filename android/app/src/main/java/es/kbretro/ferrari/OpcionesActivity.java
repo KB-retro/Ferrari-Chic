@@ -128,18 +128,16 @@ public final class OpcionesActivity extends Activity {
                 restablecer();
                 break;
             case 1:
-                if (Ajustes.hayPlume(c)) {
-                    toml("Antialiasing (MSAA)", "gpu_native_msaa", new String[] { "No", "2x", "4x", "8x" },
-                            new String[] { "1", "2", "4", "8" });
-                    toml("Filtro de texturas", "gpu_native_texture_filtering",
-                            new String[] { "Sin anisotrópico", "Anisotrópico 2x", "Anisotrópico 4x", "Anisotrópico 8x", "Anisotrópico 16x" },
-                            new String[] { "0", "1", "2", "3", "4" });
-                    toml("Fotogramas por segundo", "outrun_frame_rate",
-                            new String[] { "60 (los del juego)", "90 (intercalados)", "120 (intercalados)", "Los de la pantalla" },
-                            new String[] { "60", "90", "120", "1" });
-                    toml("Filtro de imagen", "outrun_present_filter", new String[] { "No", "Nitidez (AMD CAS)", "AMD FSR 1" },
-                            new String[] { "0", "1", "2" });
-                }
+                toml("Antialiasing (MSAA)", "gpu_native_msaa", new String[] { "No", "2x", "4x", "8x" },
+                        new String[] { "1", "2", "4", "8" });
+                toml("Filtro de texturas", "gpu_native_texture_filtering",
+                        new String[] { "Sin anisotrópico", "Anisotrópico 2x", "Anisotrópico 4x", "Anisotrópico 8x", "Anisotrópico 16x" },
+                        new String[] { "0", "1", "2", "3", "4" });
+                toml("Fotogramas por segundo", "outrun_frame_rate",
+                        new String[] { "60 (los del juego)", "90 (intercalados)", "120 (intercalados)", "Los de la pantalla" },
+                        new String[] { "60", "90", "120", "1" });
+                toml("Filtro de imagen", "outrun_present_filter", new String[] { "No", "Nitidez (AMD CAS)", "AMD FSR 1" },
+                        new String[] { "0", "1", "2" });
                 fila("Escala de resolución", new String[] { "0.5x (rápido)", "0.75x (equilibrado)", "1x", "1.5x (1080p)", "2x", "3x" }, new Valor() {
                     public int leer() {
                         String s = Ajustes.leer(c, "resolution_scale", "1");
@@ -168,10 +166,9 @@ public final class OpcionesActivity extends Activity {
                         new String[] { "false", "true" });
                 toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
                         new String[] { "0", "1", "2", "3" });
-                nota(Ajustes.hayPlume(c)
-                        ? "Perfil detectado: " + Ajustes.nombrePerfilDetectado() + ".\n"
-                          + "Plume siempre activo. La primera carrera traduce los shaders y puede dar tirones; luego quedan guardados."
-                        : "Este APK no incluye los recursos de Plume.");
+                nota("Perfil detectado: " + Ajustes.nombrePerfilDetectado() + ".\n"
+                        + "Renderizador: Plume (el nativo del port de PC). La primera carrera traduce los shaders "
+                        + "y puede dar tirones; luego quedan guardados.");
                 restablecer();
                 break;
             case 2:
@@ -191,6 +188,9 @@ public final class OpcionesActivity extends Activity {
                     public void poner(int v) { Ajustes.prefs(c).edit().putBoolean("sostenido", v == 1).apply(); }
                 });
                 nota("Evita bajones por calor en sesiones largas, a cambio de algo menos de potencia máxima.");
+                accion("Compartir el registro de la última partida", () -> Errores.compartirUltimaPartida(this));
+                nota("Si ves algo raro en la imagen, juega hasta que salga, vuelve aquí y compártelo: lleva "
+                        + "el registro del juego y el del sistema, sin nada de tus partidas.");
                 restablecer();
                 break;
             case 4:
@@ -205,7 +205,7 @@ public final class OpcionesActivity extends Activity {
                 restablecer();
                 break;
             default:
-                nota("OutRun Online Arcade · Android Edition\n@Cerebrosolido · KB-retro\n\n"
+                nota("OutRun Online Arcade · Android Edition · versión " + version() + "\n@Cerebrosolido · KB-retro\n\n"
                         + "Recomp de PC: CaiusCodes (OutRun Online Arcade XBLA PC Recomp)\n"
                         + "ReXGlue: Tom Clay y colaboradores, basado en Xenia\n"
                         + "SDL3\n\nOutRun es una marca de SEGA. Proyecto de fans sin relación con SEGA.");
@@ -266,6 +266,22 @@ public final class OpcionesActivity extends Activity {
         int n = textos.length;
         valor.poner(((valor.leer() + paso) % n + n) % n);
         ((Runnable) o[2]).run();
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "?";
+        }
+    }
+
+    private void accion(String texto, Runnable hacer) {
+        android.widget.Button b = Estilo.boton(this, texto, false);
+        b.setOnClickListener(v -> hacer.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Estilo.dp(this, 6);
+        filas.addView(b, lp);
     }
 
     private void nota(String texto) {

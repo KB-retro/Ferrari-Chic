@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# Un APK cada vez: una segunda ejecución espera a que acabe la primera (no la cancela).
+concurrency:
+  group: apk
+  cancel-in-progress: false
+
 jobs:
   apk:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]')
@@ -19,6 +24,14 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
+
+      # La versión sale de aquí y solo de aquí: Gradle (versionName / versionCode),
+      # el nombre del APK, el del ZIP y el del artefacto.
+      - name: Versión
+        run: |
+          echo "FERRARI_VERSION_NAME=0.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "FERRARI_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "Versión 0.1.${GITHUB_RUN_NUMBER}"
 
       - uses: actions/setup-java@v5
         with:
@@ -54,31 +67,38 @@ jobs:
       - name: Recompilación (codegen)
         run: sh tools/codegen.sh
 
-      - uses: actions/cache@v4
+      - name: DXC para Android (caché)
         id: dxc
+        uses: actions/cache/restore@v4
         with:
           path: build/dxc-android/lib/libdxcompiler.so
           key: dxc-android-${{ hashFiles('tools/dxc_android.sh') }}
 
-      - name: DXC para Android (Plume; solo la primera vez, luego sale de la caché)
+      - name: DXC para Android (Plume; solo si no estaba en la caché)
         if: steps.dxc.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: sh tools/dxc_android.sh > "$RUNNER_TEMP/dxc.log" 2>&1 || { tail -40 "$RUNNER_TEMP/dxc.log"; rm -rf build/dxc-android; exit 1; }
+        run: sh tools/dxc_android.sh > "$RUNNER_TEMP/dxc.log" 2>&1 || { tail -60 "$RUNNER_TEMP/dxc.log"; rm -rf build/dxc-android; exit 1; }
+
+      - name: Guardar DXC en la caché
+        if: steps.dxc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/dxc-android/lib/libdxcompiler.so
+          key: dxc-android-${{ hashFiles('tools/dxc_android.sh') }}
 
       - name: Compilación Android (NDK)
         run: |
-          set -o pipefail
-          sh tools/compilar_nativo.sh 2>&1 | tee "$RUNNER_TEMP/nativo.log" | grep -E "error:|FAILED|^\[[0-9]+/[0-9]+\] Linking" || true
-          [ -f android/app/src/main/jniLibs/arm64-v8a/libmain.so ] || { grep -E "error:" "$RUNNER_TEMP/nativo.log" | head -40; exit 1; }
+          sh tools/compilar_nativo.sh > "$RUNNER_TEMP/nativo.log" 2>&1 || {
+            grep -E "error:|FAILED:|CMake Error|undefined (symbol|reference)" "$RUNNER_TEMP/nativo.log" | head -60
+            tail -40 "$RUNNER_TEMP/nativo.log"; exit 1; }
+          grep -E "^\[[0-9]+/[0-9]+\] Linking" "$RUNNER_TEMP/nativo.log" | tail -8 || true
+          tail -12 "$RUNNER_TEMP/nativo.log"
 
       - name: Clave de firma
         env:
           FERRARI_SIGN_PASSWORD: ${{ secrets.FERRARI_SIGN_PASSWORD }}
         run: |
-          if [ -z "$FERRARI_SIGN_PASSWORD" ]; then
-            echo "::warning::Sin FERRARI_SIGN_PASSWORD: el APK se firma con una clave de depuración y no se instalará encima de otro."
-            exit 0
-          fi
+          # Sin la clave de siempre el APK no se instalaría encima del anterior: mejor no hacerlo.
+          [ -n "$FERRARI_SIGN_PASSWORD" ] || { echo "::error::Falta el secreto FERRARI_SIGN_PASSWORD"; exit 1; }
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/signing/ferrari.jks.enc \
             -out "$RUNNER_TEMP/ferrari.jks" -pass env:FERRARI_SIGN_PASSWORD
           echo "FERRARI_KEYSTORE=$RUNNER_TEMP/ferrari.jks" >> "$GITHUB_ENV"
@@ -88,8 +108,11 @@ jobs:
           FERRARI_SIGN_PASSWORD: ${{ secrets.FERRARI_SIGN_PASSWORD }}
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          for i in 1 2 3; do ./gradlew --no-daemon -q assembleRelease && break; sleep 20; done
+          OK=0
+          for i in 1 2 3; do ./gradlew --no-daemon -q assembleRelease && { OK=1; break; }; sleep 20; done
+          [ "$OK" = 1 ] || { echo "::error::Gradle falló tres veces"; exit 1; }
           ls -la android/app/build/outputs/apk/release/
+          unzip -p android/app/build/outputs/apk/release/app-release.apk AndroidManifest.xml > /dev/null
           sh tools/auditar_apk.sh android/app/build/outputs/apk/release/app-release.apk
 
       - name: ZIP cifrado
@@ -97,14 +120,16 @@ jobs:
           FERRARI_ZIP_PASSWORD: ${{ secrets.FERRARI_ZIP_PASSWORD }}
         run: |
           [ -n "$FERRARI_ZIP_PASSWORD" ] || { echo "::error::Falta el secreto FERRARI_ZIP_PASSWORD"; exit 1; }
+          NOMBRE="OutRun-Android-v${FERRARI_VERSION_NAME}"
           mkdir -p "$RUNNER_TEMP/salida"
-          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/OutRun-Android.apk"
-          7z a -tzip -mem=AES256 -p"$FERRARI_ZIP_PASSWORD" "$RUNNER_TEMP/salida/OutRun-Android-cifrado.zip" \
-            "$RUNNER_TEMP/OutRun-Android.apk" > /dev/null
-          rm -f "$RUNNER_TEMP/OutRun-Android.apk" "$RUNNER_TEMP/ferrari.jks"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$NOMBRE.apk"
+          7z a -tzip -mem=AES256 -p"$FERRARI_ZIP_PASSWORD" "$RUNNER_TEMP/salida/$NOMBRE-cifrado.zip" \
+            "$RUNNER_TEMP/$NOMBRE.apk" > /dev/null
+          rm -f "$RUNNER_TEMP/$NOMBRE.apk" "$RUNNER_TEMP/ferrari.jks"
+          echo "$NOMBRE.apk dentro de $NOMBRE-cifrado.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OutRun-Android-${{ github.run_number }}-cifrado
-          path: ${{ runner.temp }}/salida/OutRun-Android-cifrado.zip
+          name: OutRun-Android-v${{ env.FERRARI_VERSION_NAME }}-cifrado
+          path: ${{ runner.temp }}/salida/OutRun-Android-v${{ env.FERRARI_VERSION_NAME }}-cifrado.zip
           retention-days: 14

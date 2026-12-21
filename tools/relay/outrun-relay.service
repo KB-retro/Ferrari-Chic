@@ -5,9 +5,25 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /opt/outrun-relay/outrun_relay.py --host 0.0.0.0 --port 30760
+ExecStart=/usr/bin/python3 -I /opt/outrun-relay/outrun_relay.py --host 0.0.0.0 --port 30760
 Restart=always
 RestartSec=3
+# Sin privilegios: un usuario temporal, sin escritura en el sistema y solo red IPv4/IPv6.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=256M
 
 [Install]
 WantedBy=multi-user.target

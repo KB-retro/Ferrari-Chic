@@ -2,7 +2,7 @@
 # Ferrari-Chic: auditoría del APK antes de darlo por bueno.
 #  - Cada .so: sus dependencias (NEEDED) están en el APK o son bibliotecas públicas de Android.
 #  - Cada .so: arm64, sin símbolos sin resolver que no exporte nadie del APK ni del sistema.
-#  - Recursos: los cinco iconos, los dos fondos, outrun.toml, el juego (assets/juego) y Plume.
+#  - Recursos: outrun.toml, el juego (assets/juego) y Plume (DXC, pipelines y HUD), obligatorio.
 # Uso: ANDROID_NDK_HOME=… sh tools/auditar_apk.sh <apk>
 set -eu
 APK=$1
@@ -43,18 +43,21 @@ for so in "$LIBS"/*.so; do
   echo "ok  $n  ($(du -h "$so" | cut -f1); necesita: $("$BIN/llvm-readelf" -d "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | tr '\n' ' '))"
 done
 
-for f in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so libc++_shared.so; do
+# Plume es el único renderizador: libdxcompiler.so (DXC) es obligatoria, como el resto.
+for f in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so libc++_shared.so libdxcompiler.so; do
   [ -f "$LIBS/$f" ] || mal "falta lib/arm64-v8a/$f"
 done
-[ -f "$LIBS/libdxcompiler.so" ] && echo "Plume: sí (libdxcompiler.so)" || echo "Plume: no (renderizador clásico)"
 
 unzip -l "$APK" > "$W/lista"
-for r in res/ assets/outrun.toml assets/juego/juego-lista.txt assets/juego/default.xex; do
+for r in res/ assets/outrun.toml assets/juego/juego-lista.txt assets/juego/default.xex \
+         assets/nativo/native_pipelines.bin assets/nativo/hud/; do
   grep -q " $r" "$W/lista" || mal "falta $r en el APK"
 done
-if [ -f "$LIBS/libdxcompiler.so" ]; then
-  grep -q " assets/nativo/native_pipelines.bin" "$W/lista" || mal "Plume sin assets/nativo/native_pipelines.bin"
-fi
+# libmain.so trae el renderizador nativo (sus mensajes ORNATIVE) y el puente con la app.
+"$BIN/llvm-nm" -D --defined-only "$LIBS/libmain.so" 2>/dev/null | grep -q "Java_es_kbretro_ferrari_Nativo_ajustar" \
+  || mal "libmain.so sin el puente con la app (Nativo.ajustar)"
+grep -a -q "ORNATIVE scene" "$LIBS/libmain.so" || mal "libmain.so sin el renderizador nativo (Plume)"
+echo "Plume: sí (libdxcompiler.so, pipelines y HUD)"
 echo "Archivos del juego en el APK: $(grep -c ' assets/juego/' "$W/lista")"
 
 if [ "$FALLOS" -gt 0 ]; then

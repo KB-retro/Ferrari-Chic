@@ -115,7 +115,12 @@ public final class LanzadorActivity extends Activity {
         Errores.avisar(this);
         // El APK lleva el juego: se deja copiado nada más abrir la primera vez.
         if (!Ajustes.juegoImportado(this) && apkTraeJuego()) copiarJuegoDelApk(false);
-        if (getIntent().getBooleanExtra("auto_jugar", false)) jugar();
+        // «Reiniciar» desde el menú rápido: una sola vez (si Android recrea el lanzador más
+        // tarde con este mismo intent, no vuelve a arrancar el juego solo).
+        if (b == null && getIntent().getBooleanExtra("auto_jugar", false)) {
+            getIntent().removeExtra("auto_jugar");
+            jugar();
+        }
     }
 
     private int recurso(String nombre) {
@@ -158,6 +163,15 @@ public final class LanzadorActivity extends Activity {
                             + "a la carpeta de la app; después ya no hace falta.")
                     .setPositiveButton("Elegir paquete", (d, w) -> elegirPaquete())
                     .setNegativeButton("Cancelar", null)
+                    .show();
+            return;
+        }
+        if (!Ajustes.hayPlume(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("APK incompleto")
+                    .setMessage("Este APK no trae Plume, el renderizador del juego (libdxcompiler.so y assets/nativo). "
+                            + "Instala uno de los APK de Actions.")
+                    .setPositiveButton("Vale", null)
                     .show();
             return;
         }

@@ -1170,7 +1170,7 @@ index cac3aeb..897455f 100644
    }
  
 diff --git a/src/kernel/xam/xam_netplay.cpp b/src/kernel/xam/xam_netplay.cpp
-index 4b60fdb..aff032d 100644
+index 4b60fdb..65a6a2b 100644
 --- a/src/kernel/xam/xam_netplay.cpp
 +++ b/src/kernel/xam/xam_netplay.cpp
 @@ -235,6 +235,13 @@ std::vector<uint32_t> DirectedBroadcasts() {
@@ -1187,7 +1187,7 @@ index 4b60fdb..aff032d 100644
  #endif
    return result;
  }
-@@ -289,6 +296,8 @@ struct RelayState {
+@@ -289,10 +296,15 @@ struct RelayState {
    socket_t socket = kNoSocket;
    sockaddr_in server = {};
    std::string server_text;
@@ -1196,7 +1196,63 @@ index 4b60fdb..aff032d 100644
    uint8_t token[8] = {};
    std::atomic<uint32_t> vip{0};  // network byte order; 0 until the server answers
    std::atomic<bool> active{false};
-@@ -465,19 +474,25 @@ bool RelayStart(uint32_t* vip_out) {
+   std::atomic<bool> stop{false};
++  // Each registration attempt's thread runs while this is still its number, so a
++  // thread from an attempt given up never carries on with the next one's socket.
++  std::atomic<uint32_t> generation{0};
+   std::atomic<uint32_t> next_port{0};
+   std::atomic<uint64_t> bytes_sent{0};
+   std::atomic<uint64_t> bytes_received{0};
+@@ -322,9 +334,28 @@ std::string RelayRoom() {
+   return room.empty() ? std::string("public") : room;
+ }
+ 
+-// net_relay_server is "host" or "host:port".
+-bool ResolveRelayServer(sockaddr_in* out, std::string* text_out) {
+-  std::string text = Trimmed(REXCVAR_GET(net_relay_server));
++// net_relay_server is "host" or "host:port", or several of them separated by
++// commas: the first that answers is used (a backup server after the main one).
++std::vector<std::string> RelayServerList() {
++  std::vector<std::string> list;
++  const std::string all = Trimmed(REXCVAR_GET(net_relay_server));
++  size_t start = 0;
++  while (start <= all.size()) {
++    const size_t sep = all.find_first_of(",;", start);
++    std::string one = Trimmed(all.substr(start, sep == std::string::npos ? std::string::npos : sep - start));
++    if (!one.empty() && list.size() < 4) {
++      list.push_back(std::move(one));
++    }
++    if (sep == std::string::npos) {
++      break;
++    }
++    start = sep + 1;
++  }
++  return list;
++}
++
++bool ResolveRelayServer(const std::string& entry, sockaddr_in* out, std::string* text_out) {
++  std::string text = Trimmed(entry);
+   if (text.empty()) {
+     return false;
+   }
+@@ -413,14 +444,14 @@ void RelayHandle(const uint8_t* p, int n) {
+ }
+ 
+ // Keeps the registration alive and hands arriving packets to their listener.
+-void RelayThread() {
++void RelayThread(uint32_t generation) {
+   RelayState& r = Relay();
+   auto last_hello = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+   auto last_report = std::chrono::steady_clock::now();
+   uint64_t reported_sent = 0;
+   uint64_t reported_received = 0;
+   std::vector<uint8_t> packet(4096);
+-  while (!r.stop) {
++  while (!r.stop && r.generation == generation) {
+     const auto now = std::chrono::steady_clock::now();
+     if (now - last_hello >= std::chrono::milliseconds(r.vip ? 2000 : 500)) {
+       RelaySendHello();
+@@ -465,50 +496,65 @@ bool RelayStart(uint32_t* vip_out) {
    if (!RelayConfigured()) {
      return false;
    }
@@ -1207,25 +1263,102 @@ index 4b60fdb..aff032d 100644
      *vip_out = r.vip;
      return true;  // already registered; do not start a second thread
    }
-   if (r.socket != kNoSocket) {
+-  if (r.socket != kNoSocket) {
 -    // An earlier attempt failed (no server, or no answer). Let its thread go
-+    // An earlier attempt failed or server/room changed. Let its thread go
-     // and start over, rather than leaving two of them on one socket.
-     r.stop = true;
+-    // and start over, rather than leaving two of them on one socket.
+-    r.stop = true;
 -    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+-    CloseSocket(r.socket);
+-    r.socket = kNoSocket;
+-    r.stop = false;
+-  }
+-  if (!ResolveRelayServer(&r.server, &r.server_text)) {
+-    REXKRNL_WARN("[netplay] online server \"{}\" not found; online play stays on this network",
+-                 REXCVAR_GET(net_relay_server));
+-    return false;
+-  }
+-  r.socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+-  if (r.socket == kNoSocket) {
+-    return false;
+-  }
+-  if ((ntohl(r.server.sin_addr.s_addr) >> 24) == 127) {
+-    // A server on this PC (testing) is reached over loopback, which keeps
+-    // Windows Firewall quiet.
+-    sockaddr_in local = {};
+-    local.sin_family = AF_INET;
+-    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+-    bind(r.socket, reinterpret_cast<sockaddr*>(&local), sizeof(local));
+-  }
+-  RandomBytes(r.token, sizeof(r.token));
+-  std::thread(RelayThread).detach();
+-  for (int i = 0; i < 60 && !r.vip; ++i) {
+-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+-  }
+-  if (!r.vip) {
+-    r.stop = true;
+-    REXKRNL_WARN("[netplay] online server {} did not answer; online play stays on this network",
+-                 r.server_text);
+-    return false;
++  // An earlier attempt failed or server/room changed: its thread goes (a new
++  // generation) and its socket closes, rather than two threads on one socket.
++  const auto give_up = [&r] {
++    ++r.generation;
 +    r.active = false;
 +    r.vip = 0;
-+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
-     CloseSocket(r.socket);
-     r.socket = kNoSocket;
-     r.stop = false;
-   }
++    if (r.socket != kNoSocket) {
++      std::this_thread::sleep_for(std::chrono::milliseconds(150));  // (its select waits 100 ms)
++      CloseSocket(r.socket);
++      r.socket = kNoSocket;
++    }
++  };
++  give_up();
++  r.stop = false;
 +  r.server_config = want_server;
 +  r.room_config = want_room;
-   if (!ResolveRelayServer(&r.server, &r.server_text)) {
-     REXKRNL_WARN("[netplay] online server \"{}\" not found; online play stays on this network",
-                  REXCVAR_GET(net_relay_server));
-@@ -591,11 +606,19 @@ Identity BuildLocalIdentity() {
++  const std::vector<std::string> servers = RelayServerList();
++  for (size_t n = 0; n < servers.size(); ++n) {
++    if (!ResolveRelayServer(servers[n], &r.server, &r.server_text)) {
++      REXKRNL_WARN("[netplay] online server \"{}\" not found", servers[n]);
++      continue;
++    }
++    r.socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
++    if (r.socket == kNoSocket) {
++      return false;
++    }
++    if ((ntohl(r.server.sin_addr.s_addr) >> 24) == 127) {
++      // A server on this PC (testing) is reached over loopback, which keeps
++      // Windows Firewall quiet.
++      sockaddr_in local = {};
++      local.sin_family = AF_INET;
++      local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++      bind(r.socket, reinterpret_cast<sockaddr*>(&local), sizeof(local));
++    }
++    RandomBytes(r.token, sizeof(r.token));
++    std::thread(RelayThread, uint32_t(r.generation)).detach();
++    for (int i = 0; i < 60 && !r.vip; ++i) {
++      std::this_thread::sleep_for(std::chrono::milliseconds(50));
++    }
++    if (r.vip) {
++      r.active = true;
++      *vip_out = r.vip;
++      if (n > 0) {
++        REXKRNL_INFO("[netplay] using backup online server {}", r.server_text);
++      }
++      return true;
++    }
++    REXKRNL_WARN("[netplay] online server {} did not answer", r.server_text);
++    give_up();
+   }
+-  r.active = true;
+-  *vip_out = r.vip;
+-  return true;
++  REXKRNL_WARN("[netplay] no online server answered (\"{}\"); online play stays on this network",
++               REXCVAR_GET(net_relay_server));
++  return false;
+ }
+ 
+ // A temporary port on the relay's virtual LAN whose packets queue here.
+@@ -591,11 +637,19 @@ Identity BuildLocalIdentity() {
      } else if (ParseIPv4(REXCVAR_GET(net_address), &configured)) {
        id.addresses.push_back(configured);
      } else {
@@ -1246,7 +1379,7 @@ index 4b60fdb..aff032d 100644
            getaddrinfo(host, nullptr, &hints, &list) == 0) {
          for (addrinfo* it = list; it; it = it->ai_next) {
            const uint32_t ina = reinterpret_cast<sockaddr_in*>(it->ai_addr)->sin_addr.s_addr;
-@@ -820,11 +843,12 @@ std::vector<uint8_t> DiscoveryReply(const uint8_t* packet, size_t size, uint32_t
+@@ -820,11 +874,12 @@ std::vector<uint8_t> DiscoveryReply(const uint8_t* packet, size_t size, uint32_t
  }
  
  void StartResponder() {
@@ -1263,7 +1396,7 @@ index 4b60fdb..aff032d 100644
      RelayListen(kDiscoveryPort,
                  [](uint32_t src, uint16_t src_port, const uint8_t* data, size_t size) {
                    const std::vector<uint8_t> reply = DiscoveryReply(data, size, src);
-@@ -835,6 +859,10 @@ void StartResponder() {
+@@ -835,6 +890,10 @@ void StartResponder() {
      REXKRNL_INFO("[netplay] answering Private Match searches on the online server");
      return;
    }
@@ -1274,7 +1407,7 @@ index 4b60fdb..aff032d 100644
    std::thread([] {
      EnsureWinsock();
      socket_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-@@ -1830,6 +1858,12 @@ void StartOnline() {
+@@ -1830,6 +1889,12 @@ void StartOnline() {
    if (!Enabled()) {
      return;
    }
@@ -1790,9 +1923,3 @@ index 62d758b..05318fb 100644
      set(SDL_X11               ON  CACHE BOOL "" FORCE)
      set(SDL_WAYLAND           ON  CACHE BOOL "" FORCE)
      set(SDL_ALSA              ON  CACHE BOOL "" FORCE)
-diff --git a/thirdparty/FFmpeg b/thirdparty/FFmpeg
---- a/thirdparty/FFmpeg
-+++ b/thirdparty/FFmpeg
-@@ -1 +1 @@
--Subproject commit 0604b464c7cb4ebc94940cf1f324a3b26b87717c
-+Subproject commit 0604b464c7cb4ebc94940cf1f324a3b26b87717c-dirty

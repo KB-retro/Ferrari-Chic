@@ -17,6 +17,8 @@ final class Nativo {
     static native void pausar(boolean pausar);
     /** Actualiza un cvar del juego en vivo sin reiniciar. */
     static native void ajustar(String clave, String valor);
+    /** pc-settings.toml cambió (Ajustes.poner con el juego en marcha): el menú de ajustes de PC lo relee. */
+    static native void recargarAjustesPc();
     /** Decodifica una pista .xma del juego a .wav para reproducirla en el lanzador. */
     static native boolean decodificarXma(String xmaPath, String wavPath);
     /** True mientras hay una sesión multijugador/online activa (lobby o carrera). */

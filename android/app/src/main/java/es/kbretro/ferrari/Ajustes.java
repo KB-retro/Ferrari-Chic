@@ -16,9 +16,13 @@ import java.util.List;
 final class Ajustes {
     private Ajustes() {}
 
+    /** Ajustes del port, los mismos en el lanzador y en el proceso del juego (PrefsCompartidas). */
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("ferrari", Context.MODE_MULTI_PROCESS);
+        return PrefsCompartidas.de(c);
     }
+
+    /** true en el proceso «:juego» (JuegoActivity): el juego nativo está en marcha. */
+    static volatile boolean enPartida;
 
     /** Carpeta de la app (Android/data/es.kbretro.ferrari/files): juego, partidas, registros. */
     static File carpeta(Context c) {
@@ -67,14 +71,18 @@ final class Ajustes {
             }
             prefs(c).edit().putBoolean("online_relay_v1", true).apply();
         }
-        // Renderizador: usar siempre Plume (el nativo del port de PC) cuando el APK lo trae.
-        boolean plume = hayPlume(c);
-        if (plume) copiarNativo(c);
-        poner(c, "gpu_native", plume ? "true" : "false");
+        // Plume (el renderizador nativo del port de PC) en Vulkan: el único renderizador.
+        if (!hayPlume(c)) throw new IOException("este APK no trae Plume (libdxcompiler.so y assets/nativo)");
+        copiarNativo(c);
+        poner(c, "gpu_native", "true");
         poner(c, "gpu", "\"vulkan\"");
         poner(c, "fullscreen", "true");
         poner(c, "license_mask", "1");
-        poner(c, "user_language", "5");
+        // Castellano la primera vez; luego, el idioma que se elija en el juego.
+        if (!prefs(c).getBoolean("idioma_v1", false)) {
+            poner(c, "user_language", "5");
+            prefs(c).edit().putBoolean("idioma_v1", true).apply();
+        }
     }
 
     static String perfilSoC() {
@@ -84,16 +92,26 @@ final class Ajustes {
         }
         String hw = (android.os.Build.BOARD + " " + android.os.Build.HARDWARE + " " + android.os.Build.MODEL)
                 .toLowerCase(java.util.Locale.ROOT);
+        // Nombres de plataforma completos, no trozos: «sun» (Snapdragon 8 Elite) no es «sunfish»
+        // (Pixel 4a, gama media), ni «taro» es «tarot».
         if (soc.contains("SM8550") || soc.contains("QCS8550") || soc.contains("SM8650") || soc.contains("SM8750")
-                || hw.contains("kalama") || hw.contains("pineapple") || hw.contains("sun")) {
+                || tieneNombre(hw, "kalama", "pineapple", "sun")) {
             return "sd8g2";
         }
         if (soc.contains("SM8250") || soc.contains("SM8350") || soc.contains("SM8450") || soc.contains("SM8475")
                 || soc.contains("MT6897") || soc.contains("MT6983") || soc.contains("MT6985")
-                || hw.contains("kona") || hw.contains("lahaina") || hw.contains("taro") || hw.contains("mt6897")) {
+                || tieneNombre(hw, "kona", "lahaina", "taro", "mt6897")) {
             return "sd865_d8300";
         }
         return "medio";
+    }
+
+    /** ¿Alguna palabra entera de `texto` (separadas por lo que no sea letra o cifra) es uno de `nombres`? */
+    static boolean tieneNombre(String texto, String... nombres) {
+        for (String palabra : texto.split("[^a-z0-9]+")) {
+            for (String n : nombres) if (palabra.equals(n)) return true;
+        }
+        return false;
     }
 
     static String nombrePerfilDetectado() {
@@ -216,7 +234,8 @@ final class Ajustes {
         return v != null ? v : porDefecto;
     }
 
-    private static void ponerEn(File f, String clave, String valor, boolean crearSiFalta) throws IOException {
+    /** true si el archivo cambió. */
+    private static boolean ponerEn(File f, String clave, String valor, boolean crearSiFalta) throws IOException {
         List<String> lineas = f.isFile() ? new ArrayList<>(Files.readAllLines(f.toPath(), StandardCharsets.UTF_8))
                 : new ArrayList<>();
         boolean hecho = false;
@@ -231,12 +250,13 @@ final class Ajustes {
             }
         }
         if (!hecho) {
-            if (!crearSiFalta) return;
+            if (!crearSiFalta) return false;
             lineas.add(clave + " = " + valor);
         }
         File tmp = new File(f.getPath() + ".tmp");
         Files.write(tmp.toPath(), lineas, StandardCharsets.UTF_8);
         if (!tmp.renameTo(f)) throw new IOException("rename");
+        return true;
     }
 
     static void limpiarTrucos(Context c) {
@@ -244,12 +264,16 @@ final class Ajustes {
         if (toml(c).isFile()) poner(c, "gpu_native_test_timer", "0");
     }
 
-    /** valor tal cual va en TOML: true, 2, "texto". */
+    /** valor tal cual va en TOML: true, 2, "texto". Con el juego en marcha, el menú de
+     *  ajustes de PC del juego vuelve a leer pc-settings.toml (si no, al aceptar en él
+     *  guardaría los valores que cargó al empezar y pisaría este). */
     static void poner(Context c, String clave, String valor) {
         try {
             ponerEn(toml(c), clave, valor, true);
             File pc = pcSettings(c);
-            if (pc.isFile()) ponerEn(pc, clave, valor, false);
+            if (pc.isFile() && ponerEn(pc, clave, valor, false) && enPartida) {
+                try { Nativo.recargarAjustesPc(); } catch (UnsatisfiedLinkError ignored) { }
+            }
         } catch (IOException e) {
             android.util.Log.w("Ferrari", "No se pudo guardar " + clave, e);
         }
