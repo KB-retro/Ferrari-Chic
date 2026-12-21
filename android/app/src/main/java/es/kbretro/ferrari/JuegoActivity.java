@@ -169,14 +169,14 @@ public final class JuegoActivity extends SDLActivity {
     private long avisoOnlineEn = 0;
     private boolean onlineAntes, salioEnOnline;
 
-    /** Al empezar una partida online: salir de la app pausa el juego y los demás jugadores
-     *  dejan de recibirlo (el relay lo da por perdido a los 20 s). */
+    /** Al empezar una partida en red (online o LAN): salir de la app pausa el juego y los
+     *  demás jugadores dejan de recibirlo (el relay lo da por perdido a los 20 s). */
     private final Runnable vigiaOnline = new Runnable() {
         @Override public void run() {
             final boolean online = enOnlineActivo();
             if (online && !onlineAntes && !isFinishing()) {
                 android.widget.Toast.makeText(JuegoActivity.this,
-                        "Partida online: si sales de la app, tu juego se pausa y los demás te perderán.",
+                        "Partida en red: si sales de la app, tu juego se pausa y los demás te perderán.",
                         android.widget.Toast.LENGTH_LONG).show();
             }
             onlineAntes = online;
@@ -367,7 +367,7 @@ public final class JuegoActivity extends SDLActivity {
         Estilo.pantallaCompleta(this);
         if (salioEnOnline) {
             salioEnOnline = false;
-            android.widget.Toast.makeText(this, "Has salido durante la partida online: si tardaste, "
+            android.widget.Toast.makeText(this, "Has salido durante la partida en red: si tardaste, "
                     + "puede que la partida siga sin ti.", android.widget.Toast.LENGTH_LONG).show();
         }
     }

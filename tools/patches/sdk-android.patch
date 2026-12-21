@@ -1421,7 +1421,7 @@ index 4b60fdb..65a6a2b 100644
  }
  
 diff --git a/src/system/xsocket.cpp b/src/system/xsocket.cpp
-index fcc336e..f5c0584 100644
+index fcc336e..eef7487 100644
 --- a/src/system/xsocket.cpp
 +++ b/src/system/xsocket.cpp
 @@ -554,17 +554,66 @@ X_STATUS XSocket::SetOption(uint32_t level, uint32_t optname, void* optval_ptr,
@@ -1546,6 +1546,19 @@ index fcc336e..f5c0584 100644
      bound_ = true;
      bound_port_ = name.sin_port;
      REXLOG_INFO("[net] port {} bound again for the online change", uint16_t(name.sin_port));
+@@ -683,10 +758,10 @@ bool XSocket::RebindForNetplay() {
+   N_XSOCKADDR_IN local = {};
+   local.sin_family = AF_INET;
+   local.sin_addr = uint32_t(INADDR_LOOPBACK);
+-  local.sin_port = requested_port_;
++  local.sin_port = AndroidHostPort(requested_port_);  // (Android: no ports below 1024 for apps)
+   if (bind(replacement, reinterpret_cast<sockaddr*>(&local), sizeof(local)) == 0) {
+     bound_ = true;
+-    bound_port_ = local.sin_port;
++    bound_port_ = requested_port_;
+   } else {
+     bound_ = false;
+   }
 @@ -750,7 +825,15 @@ X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
      bound_generation_ = NetplayGeneration();
    }
