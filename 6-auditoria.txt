@@ -1,0 +1,9 @@
+ok  libSDL3.so  (1.8M; necesita: libm.so libOpenSLES.so libdl.so liblog.so libandroid.so libc++_shared.so libc.so )
+ok  libc++_shared.so  (1.3M; necesita: libc.so libm.so libdl.so )
+ok  libdxcompiler.so  (25M; necesita: libdl.so libz.so libm.so libc++_shared.so libc.so )
+ok  libmain.so  (19M; necesita: libdl.so libandroid.so liblog.so librexruntime.so libSDL3.so libm.so libc++_shared.so libc.so )
+ok  librexgpu-xenos.so  (4.6M; necesita: librexruntime.so libdl.so liblog.so libSDL3.so libm.so libc++_shared.so libc.so )
+ok  librexruntime.so  (7.7M; necesita: libSDL3.so libdl.so libandroid.so liblog.so libm.so libc++_shared.so libc.so )
+Plume: sí (libdxcompiler.so, pipelines y HUD)
+Archivos del juego en el APK: 3397
+Auditoría: todo correcto

@@ -1,0 +1,150 @@
+In file included from ../../third_party/rexglue-sdk/src/graphics/vulkan/shared_memory.cpp:19:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/command_processor.h:32:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/pipeline_cache.h:37:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/render_target_cache.h:23:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/texture_cache.h:20:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/shader.h:15:
+../../third_party/rexglue-sdk/include/rex/graphics/pipeline/shader/spirv.h:48:3: warning: 'const' type qualifier on return type has no effect [-Wignored-qualifiers]
+   48 |   const uint32_t GetUsedTextureMaskAfterTranslation() const { return used_texture_mask_; }
+      |   ^~~~~
+In file included from ../../third_party/rexglue-sdk/src/graphics/vulkan/shared_memory.cpp:19:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/command_processor.h:32:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/pipeline_cache.h:37:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/render_target_cache.h:23:
+../../third_party/rexglue-sdk/include/rex/graphics/vulkan/texture_cache.h:73:12: warning: moving a local object in a return statement prevents copy elision [-Wpessimizing-move]
+   73 |     return std::move(texture_cache);
+      |            ^
+../../third_party/rexglue-sdk/include/rex/graphics/vulkan/texture_cache.h:73:12: note: remove std::move call here
+   73 |     return std::move(texture_cache);
+      |            ^~~~~~~~~~             ~
+In file included from ../../third_party/rexglue-sdk/src/graphics/vulkan/shared_memory.cpp:19:
+In file included from ../../third_party/rexglue-sdk/include/rex/graphics/vulkan/command_processor.h:42:
+../../third_party/rexglue-sdk/include/rex/ui/vulkan/presenter.h:164:14: warning: moving a local object in a return statement prevents copy elision [-Wpessimizing-move]
+  164 |       return std::move(image);
+      |              ^
+../../third_party/rexglue-sdk/include/rex/ui/vulkan/presenter.h:164:14: note: remove std::move call here
+  164 |       return std::move(image);
+      |              ^~~~~~~~~~     ~
+7 warnings generated.
+[813/911] Building CXX object third_party/outrun/rexglue-sdk/src/ui/CMakeFiles/rexui.dir/overlay/debug_overlay.cpp.o
+[814/911] Building CXX object third_party/outrun/CMakeFiles/outrun_xenosrecomp.dir/out/dependencies/XenosRecomp/XenosRecomp/shader_recompiler.cpp.o
+[815/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_pcm_capture.cpp.o
+[816/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_diagnostics.cpp.o
+[817/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_sound_hooks.cpp.o
+[818/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/main.cpp.o
+[819/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_notification_isolation.cpp.o
+[820/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_queue_trace.cpp.o
+[821/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_transition_trace.cpp.o
+[822/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_loop_suppression.cpp.o
+[823/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_start_volume.cpp.o
+[824/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_voice_properties.cpp.o
+[825/911] Building CXX object third_party/outrun/rexglue-sdk/src/system/CMakeFiles/rexruntime.dir/xsocket.cpp.o
+../../third_party/rexglue-sdk/src/system/xsocket.cpp:518:22: warning: comparison of integers of different signs: 'uint64_t' (aka 'unsigned long') and 'int' [-Wsign-compare]
+  518 |   if (native_handle_ == -1) {
+      |       ~~~~~~~~~~~~~~ ^  ~~
+../../third_party/rexglue-sdk/src/system/xsocket.cpp:862:11: warning: comparison of integers of different signs: 'uintptr_t' (aka 'unsigned long') and 'int' [-Wsign-compare]
+  862 |   if (ret == -1) {
+      |       ~~~ ^  ~~
+2 warnings generated.
+[826/911] Linking CXX shared library /home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/out/linux-arm64/librexruntime.so
+[827/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/crash_report.cpp.o
+[828/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/voice_keep_confirm.cpp.o
+[829/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/callout_hold.cpp.o
+[830/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/keyboard_context.cpp.o
+[831/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/menu_affordances.cpp.o
+[832/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/controller_prompts.cpp.o
+[833/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/build_label.cpp.o
+[834/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/ui_font.cpp.o
+[835/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/busy_panel.cpp.o
+[836/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/gpu_preference.cpp.o
+[837/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/player_log.cpp.o
+[838/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/exit_game.cpp.o
+[839/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/gpu_wait_backoff.cpp.o
+[840/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/restart_prompt.cpp.o
+[841/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/keyboard_prompt.cpp.o
+[842/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/frontend_patch.cpp.o
+[843/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/leaderboards.cpp.o
+[844/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/gpu_wait_hook.cpp.o
+[845/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/menu_hover_animation.cpp.o
+[846/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/pc_menu_patch.cpp.o
+[847/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/menu_pointer.cpp.o
+[848/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/pc_settings_store.cpp.o
+[849/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/multiplayer_menu_patch.cpp.o
+[850/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/multiplayer_settings.cpp.o
+[851/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/multiplayer_ping.cpp.o
+[852/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/lan_discovery.cpp.o
+[853/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/local_session_search.cpp.o
+[854/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/pc_menu.cpp.o
+[855/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/multiplayer_options.cpp.o
+[856/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/test_capture.cpp.o
+[857/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/boot_wait.cpp.o
+[858/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/audio_barrier.cpp.o
+[859/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/file_trace.cpp.o
+[860/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/inflate_watch.cpp.o
+[861/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_init.cpp.o
+[862/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/file_reader_fixes.cpp.o
+[863/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/src/update_prompt.cpp.o
+[864/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_register.cpp.o
+[865/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.1.cpp.o
+[866/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.3.cpp.o
+[867/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.0.cpp.o
+[868/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.2.cpp.o
+[869/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.4.cpp.o
+[870/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.5.cpp.o
+[871/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.8.cpp.o
+[872/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.7.cpp.o
+[873/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.6.cpp.o
+[874/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.10.cpp.o
+[875/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.9.cpp.o
+[876/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.11.cpp.o
+[877/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.14.cpp.o
+[878/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.13.cpp.o
+[879/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.15.cpp.o
+[880/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.17.cpp.o
+[881/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.12.cpp.o
+[882/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.16.cpp.o
+[883/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.18.cpp.o
+[884/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.21.cpp.o
+[885/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.20.cpp.o
+[886/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.19.cpp.o
+[887/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.23.cpp.o
+[888/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.22.cpp.o
+[889/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.24.cpp.o
+[890/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.26.cpp.o
+[891/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.27.cpp.o
+[892/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.25.cpp.o
+[893/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.28.cpp.o
+[894/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.29.cpp.o
+[895/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.34.cpp.o
+[896/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/__/rexglue-sdk/src/ui/windowed_app_main_sdl.cpp.o
+[897/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/__/__/native/ferrari_android.cpp.o
+[898/911] Building CXX object third_party/outrun/CMakeFiles/outrun_native.dir/src/native_gpu.cpp.o
+In file included from ../../third_party/outrun/src/native_gpu.cpp:88:
+../../third_party/outrun/out/dependencies/plume/plume_vulkan.h:21:9: warning: 'VK_USE_PLATFORM_ANDROID_KHR' macro redefined [-Wmacro-redefined]
+   21 | #define VK_USE_PLATFORM_ANDROID_KHR
+      |         ^
+<command line>:7:9: note: previous definition is here
+    7 | #define VK_USE_PLATFORM_ANDROID_KHR 1
+      |         ^
+1 warning generated.
+[899/911] Building CXX object third_party/outrun/CMakeFiles/outrun_native.dir/src/native_shaders.cpp.o
+[900/911] Building CXX object third_party/outrun/CMakeFiles/outrun_native.dir/src/native_vk_output.cpp.o
+[901/911] Building CXX object third_party/outrun/CMakeFiles/outrun_native.dir/src/guarded_read.cpp.o
+[902/911] Linking CXX static library third_party/outrun/liboutrun_plume.a
+[903/911] Linking CXX static library third_party/outrun/liboutrun_xenosrecomp.a
+[904/911] Linking CXX shared library /home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/out/linux-arm64/librexgpu-xenos.so
+[905/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/__/rexglue-sdk/src/ui/rex_app.cpp.o
+[906/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.32.cpp.o
+[907/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.33.cpp.o
+[908/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.30.cpp.o
+[909/911] Building CXX object third_party/outrun/CMakeFiles/outrun.dir/generated/default/outrun_recomp.31.cpp.o
+[910/911] Linking CXX shared library third_party/outrun/libmain.so
+total 60064
+drwxr-xr-x 2 runner runner     4096 Dec 21 20:30 .
+drwxr-xr-x 3 runner runner     4096 Dec 21 20:30 ..
+-rwxr-xr-x 1 runner runner  1815216 Dec 21 20:30 libSDL3.so
+-rwxr-xr-x 1 runner runner  1292904 Dec 21 20:30 libc++_shared.so
+-rwxr-xr-x 1 runner runner 25992736 Dec 21 20:30 libdxcompiler.so
+-rwxr-xr-x 1 runner runner 19523984 Dec 21 20:30 libmain.so
+-rwxr-xr-x 1 runner runner  4818656 Dec 21 20:30 librexgpu-xenos.so
+-rwxr-xr-x 1 runner runner  8042792 Dec 21 20:30 librexruntime.so

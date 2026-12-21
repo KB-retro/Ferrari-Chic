@@ -1,0 +1,21 @@
+total 365932
+drwxr-xr-x 2 runner runner      4096 Dec 21 20:30 .
+drwxr-xr-x 3 runner runner      4096 Dec 21 20:30 ..
+-rw-r--r-- 1 runner runner 374700633 Dec 21 20:30 app-release.apk
+-rw-r--r-- 1 runner runner       408 Dec 21 20:30 output-metadata.json
+  1815216  1981-01-01 01:01   lib/arm64-v8a/libSDL3.so
+  1292904  1981-01-01 01:01   lib/arm64-v8a/libc++_shared.so
+ 25992736  1981-01-01 01:01   lib/arm64-v8a/libdxcompiler.so
+ 19523984  1981-01-01 01:01   lib/arm64-v8a/libmain.so
+  4818656  1981-01-01 01:01   lib/arm64-v8a/librexgpu-xenos.so
+  8042792  1981-01-01 01:01   lib/arm64-v8a/librexruntime.so
+    49512  1981-01-01 01:01   assets/nativo/hud/1EF05844465FA269.png
+    17352  1981-01-01 01:01   assets/nativo/hud/21D36C6DC75459AC.png
+    60424  1981-01-01 01:01   assets/nativo/hud/49D9808B3F4A9F6F.png
+   185122  1981-01-01 01:01   assets/nativo/hud/4D23944303D91F91.png
+   552986  1981-01-01 01:01   assets/nativo/hud/92F50FBE36F99AC3.png
+     2365  1981-01-01 01:01   assets/nativo/hud/97FFAFBB9F525669.png
+    93983  1981-01-01 01:01   assets/nativo/hud/FBB0D9D26BAA003A.png
+   104556  1981-01-01 01:01   assets/nativo/native_pipelines.bin
+     2183  1981-01-01 01:01   assets/outrun.toml
+assets/juego: 3397 archivos

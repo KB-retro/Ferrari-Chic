@@ -1,0 +1,200 @@
+      |            ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/xboxkrnl/xboxkrnl_rtl.cpp:115:12: warning: variable 'len2' set but not used [-Wunused-but-set-variable]
+  115 |   uint32_t len2 = string_2_len;
+      |            ^
+2 warnings generated.
+[744/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/xboxkrnl/xboxkrnl_strings.cpp.o
+[745/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/xboxkrnl/xboxkrnl_xconfig.cpp.o
+[746/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/xboxkrnl/xboxkrnl_threading.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/xboxkrnl/xboxkrnl_threading.cpp:1371:40: warning: suggest braces around initialization of subobject [-Wmissing-braces]
+ 1371 |   alignas(8) X_SLIST_HEADER old_hdr = {0};
+      |                                        ^
+      |                                        {}
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/xboxkrnl/xboxkrnl_threading.cpp:1371:41: warning: missing field 'depth' initializer [-Wmissing-field-initializers]
+ 1371 |   alignas(8) X_SLIST_HEADER old_hdr = {0};
+      |                                         ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/xboxkrnl/xboxkrnl_threading.cpp:1372:40: warning: suggest braces around initialization of subobject [-Wmissing-braces]
+ 1372 |   alignas(8) X_SLIST_HEADER new_hdr = {0};
+      |                                        ^
+      |                                        {}
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/xboxkrnl/xboxkrnl_threading.cpp:1372:41: warning: missing field 'depth' initializer [-Wmissing-field-initializers]
+ 1372 |   alignas(8) X_SLIST_HEADER new_hdr = {0};
+      |                                         ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/xboxkrnl/xboxkrnl_threading.cpp:1394:40: warning: suggest braces around initialization of subobject [-Wmissing-braces]
+ 1394 |   alignas(8) X_SLIST_HEADER new_hdr = {0};
+      |                                        ^
+      |                                        {}
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/xboxkrnl/xboxkrnl_threading.cpp:1394:41: warning: missing field 'depth' initializer [-Wmissing-field-initializers]
+ 1394 |   alignas(8) X_SLIST_HEADER new_hdr = {0};
+      |                                         ^
+6 warnings generated.
+[747/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/xboxkrnl/xboxkrnl_video.cpp.o
+[748/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/xboxkrnl/xboxkrnl_audio_xma.cpp.o
+[749/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/xboxkrnl/xboxkrnl_audio.cpp.o
+[750/804] Embedding inja templates
+[751/804] Linking C static library /home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/out/linux-amd64/libdisasm.a
+[752/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/crt/heap.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/heap.cpp:333:31: warning: unused parameter 'hHeap' [-Wunused-parameter]
+  333 | u32 RtlAllocateHeap_entry(u32 hHeap, u32 dwFlags, u32 dwBytes) {
+      |                               ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/heap.cpp:337:27: warning: unused parameter 'hHeap' [-Wunused-parameter]
+  337 | u32 RtlFreeHeap_entry(u32 hHeap, u32 dwFlags, u32 ptr) {
+      |                           ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/heap.cpp:337:38: warning: unused parameter 'dwFlags' [-Wunused-parameter]
+  337 | u32 RtlFreeHeap_entry(u32 hHeap, u32 dwFlags, u32 ptr) {
+      |                                      ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/heap.cpp:342:27: warning: unused parameter 'hHeap' [-Wunused-parameter]
+  342 | u32 RtlSizeHeap_entry(u32 hHeap, u32 dwFlags, u32 ptr) {
+      |                           ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/heap.cpp:342:38: warning: unused parameter 'dwFlags' [-Wunused-parameter]
+  342 | u32 RtlSizeHeap_entry(u32 hHeap, u32 dwFlags, u32 ptr) {
+      |                                      ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/heap.cpp:346:33: warning: unused parameter 'hHeap' [-Wunused-parameter]
+  346 | u32 RtlReAllocateHeap_entry(u32 hHeap, u32 dwFlags, u32 ptr, u32 dwBytes) {
+      |                                 ^
+6 warnings generated.
+[753/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/crt/file.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/file.cpp:63:74: warning: unused parameter 'dwShareMode' [-Wunused-parameter]
+   63 | u32 CreateFileA_entry(mapped_string lpFileName, u32 dwDesiredAccess, u32 dwShareMode,
+      |                                                                          ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/file.cpp:64:35: warning: unused parameter 'lpSecurityAttributes' [-Wunused-parameter]
+   64 |                       mapped_void lpSecurityAttributes, u32 dwCreationDisposition,
+      |                                   ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/file.cpp:65:27: warning: unused parameter 'dwFlagsAndAttributes' [-Wunused-parameter]
+   65 |                       u32 dwFlagsAndAttributes, u32 hTemplateFile) {
+      |                           ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/file.cpp:65:53: warning: unused parameter 'hTemplateFile' [-Wunused-parameter]
+   65 |                       u32 dwFlagsAndAttributes, u32 hTemplateFile) {
+      |                                                     ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/file.cpp:322:66: warning: unused parameter 'lpSecurityAttributes' [-Wunused-parameter]
+  322 | u32 CreateDirectoryA_entry(mapped_string lpPathName, mapped_void lpSecurityAttributes) {
+      |                                                                  ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/kernel/crt/file.cpp:371:36: warning: unused parameter 'fInfoLevelId' [-Wunused-parameter]
+  371 | u32 GetFileAttributesExA_entry(u32 fInfoLevelId, mapped_string lpFileName,
+      |                                    ^
+6 warnings generated.
+[754/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/crt/threading.cpp.o
+[755/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/code_emitter.cpp.o
+[756/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/crt/memory.cpp.o
+[757/804] Building CXX object src/system/CMakeFiles/rexruntime.dir/__/kernel/crt/string.cpp.o
+[758/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/codegen_flags.cpp.o
+[759/804] Linking CXX shared library /home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/out/linux-amd64/librexruntime.so
+[760/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/decoded_binary.cpp.o
+[761/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/codegen.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/codegen.cpp:53:3: warning: missing field 'graphics' initializer [-Wmissing-designated-field-initializers]
+   53 |   });
+      |   ^
+1 warning generated.
+[762/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/analyze.cpp.o
+[763/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/sig_scanner.cpp.o
+[764/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/vtable_scanner.cpp.o
+[765/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/binary_view.cpp.o
+[766/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/config.cpp.o
+[767/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/function_scanner.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/function_scanner.cpp:1240:58: warning: unused parameter 'addr' [-Wunused-parameter]
+ 1240 | bool isBlockTerminator(const DecodedInsn& insn, uint32_t addr, const CodeRegion& region,
+      |                                                          ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/function_scanner.cpp:1512:12: warning: variable 'writesToIndexReg' set but not used [-Wunused-but-set-variable]
+ 1512 |       bool writesToIndexReg = false;
+      |            ^
+2 warnings generated.
+[768/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/function_graph.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/function_graph.cpp:487:8: warning: variable 'allRecompiled' set but not used [-Wunused-but-set-variable]
+  487 |   bool allRecompiled = true;
+      |        ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/function_graph.cpp:694:44: warning: unused parameter 'baseAddress' [-Wunused-parameter]
+  694 | void FunctionGraph::addCodeBuffer(uint32_t baseAddress, const uint8_t* data, size_t size) {
+      |                                            ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/function_graph.cpp:694:72: warning: unused parameter 'data' [-Wunused-parameter]
+  694 | void FunctionGraph::addCodeBuffer(uint32_t baseAddress, const uint8_t* data, size_t size) {
+      |                                                                        ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/function_graph.cpp:694:85: warning: unused parameter 'size' [-Wunused-parameter]
+  694 | void FunctionGraph::addCodeBuffer(uint32_t baseAddress, const uint8_t* data, size_t size) {
+      |                                                                                     ^
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/function_graph.cpp:705:54: warning: unused parameter 'addr' [-Wunused-parameter]
+  705 | const uint8_t* FunctionGraph::translateCode(uint32_t addr) const {
+      |                                                      ^
+5 warnings generated.
+[769/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/instruction_dispatch.cpp.o
+[770/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/codegen_writer.cpp.o
+[771/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/phase_scan.cpp.o
+[772/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/test_support.cpp.o
+[773/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/phase_register.cpp.o
+[774/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/codegen_context.cpp.o
+[775/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/phase_merge.cpp.o
+[776/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/phase_discover.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/phase_discover.cpp:274:6: warning: unused function 'functionPointerScan' [-Wunused-function]
+  274 | void functionPointerScan(CodegenContext& ctx) {
+      |      ^~~~~~~~~~~~~~~~~~~
+1 warning generated.
+[777/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/phase_gapfill.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/phase_gapfill.cpp:148:17: warning: variable 'containingFunc' set but not used [-Wunused-but-set-variable]
+  148 |       if (auto* containingFunc = graph.getFunctionContaining(segment.start)) {
+      |                 ^
+1 warning generated.
+[778/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/ppc/opcode.cpp.o
+[779/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/ppc/disasm.cpp.o
+[780/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/ppc/instruction.cpp.o
+[781/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/phase_validate.cpp.o
+[782/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/manifest.cpp.o
+[783/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/context.cpp.o
+[784/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/comparison.cpp.o
+[785/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/arithmetic.cpp.o
+[786/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/project_recompiler.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/codegen/project_recompiler.cpp:194:3: warning: missing field 'graphics' initializer [-Wmissing-designated-field-initializers]
+  194 |   });
+      |   ^
+1 warning generated.
+[787/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/logical.cpp.o
+[788/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/floating_point.cpp.o
+[789/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/control_flow.cpp.o
+[790/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/template_registry.cpp.o
+[791/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/memory.cpp.o
+[792/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/system.cpp.o
+[793/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/ui/ui.cpp.o
+[794/804] Building CXX object src/codegen/CMakeFiles/rexcodegen.dir/builders/vector.cpp.o
+[795/804] Linking CXX static library /home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/out/linux-amd64/librexcodegen.a
+[796/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/ui/progress.cpp.o
+[797/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/main.cpp.o
+[798/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/commands/legacy_config.cpp.o
+[799/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/commands/migration_scan.cpp.o
+[800/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/commands/test_recompiler.cpp.o
+[801/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/commands/codegen_command.cpp.o
+[802/804] Building CXX object src/rexglue/CMakeFiles/rexglue.dir/commands/init_command.cpp.o
+/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/src/rexglue/commands/init_command.cpp:390:3: warning: missing field 'graphics' initializer [-Wmissing-designated-field-initializers]
+  390 |   });
+      |   ^
+1 warning generated.
+[803/804] Linking CXX executable /home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/out/linux-amd64/rexglue
+ReXGlue v0.9.0.0-dev.unknown - Xbox 360 Recompilation Toolkit
+
+  Manifest: outrun_manifest.toml
+  Project:  outrun
+  SDK:      0.9.0.0-dev.unknown (project last generated by 0.9.0)
+
+Recompiling outrun
+FunctionDispatcher initialized
+  Mounted /home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/private/assets at \Device\Harddisk0\Partition1
+Runtime initialized in tool mode (no GPU)
+Loading XEX image: game:\default.xex
+Too few processor cores - scheduling will be wonky
+XThread::Execute thid 1 (handle=F8000014, 'Kernel Dispatch (F8000014)', native=8B5BD6C0, <host>)
+Achievement store: loaded 12 entries
+default.xex
+  Title ID: 58410968
+  Media ID: 3CB8E563
+  Version:  0.0.1.5
+  Filetime: 2009-04-03 12:13:04 UTC
+
+  start  default.xex
+  phase  default.xex: Register
+  phase  default.xex: Scan
+  phase  default.xex: Discover
+  phase  default.xex: GapFill
+  phase  default.xex: Merge
+  phase  default.xex: Validate
+  start  default.xex
+  phase  default.xex: Write
+  done   default.xex (2.4s)
+Done in 2.5s.
+Código generado: 37 archivos

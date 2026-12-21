@@ -1,0 +1,179 @@
+Submodule 'contrib/D3D12MemoryAllocator' (https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator) registered for path 'contrib/D3D12MemoryAllocator'
+Submodule 'contrib/Vulkan-Headers' (https://github.com/KhronosGroup/Vulkan-Headers) registered for path 'contrib/Vulkan-Headers'
+Submodule 'contrib/VulkanMemoryAllocator' (https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) registered for path 'contrib/VulkanMemoryAllocator'
+Submodule 'contrib/volk' (https://github.com/zeux/volk) registered for path 'contrib/volk'
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/plume/contrib/D3D12MemoryAllocator'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/plume/contrib/volk'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/plume/contrib/VulkanMemoryAllocator'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/plume/contrib/Vulkan-Headers'...
+From https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator
+ * branch            9ef66bc14edd10dee0de3a545b98578363552f66 -> FETCH_HEAD
+Submodule path 'contrib/D3D12MemoryAllocator': checked out '9ef66bc14edd10dee0de3a545b98578363552f66'
+From https://github.com/KhronosGroup/Vulkan-Headers
+ * branch            2fa203425eb4af9dfc6b03f97ef72b0b5bcb8350 -> FETCH_HEAD
+Submodule path 'contrib/Vulkan-Headers': checked out '2fa203425eb4af9dfc6b03f97ef72b0b5bcb8350'
+From https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+ * branch            29b35ea4232688c0f42cdff0c10848290760a417 -> FETCH_HEAD
+Submodule path 'contrib/VulkanMemoryAllocator': checked out '29b35ea4232688c0f42cdff0c10848290760a417'
+From https://github.com/zeux/volk
+ * branch            be3dbd49bf77052665e96b6c7484af855e7e5f67 -> FETCH_HEAD
+Submodule path 'contrib/volk': checked out 'be3dbd49bf77052665e96b6c7484af855e7e5f67'
+  plume: plume-android (Ferrari-Chic)
+  plume: parche del port de PC
+Submodule 'thirdparty/dxc-bin' (https://github.com/renderbag/dxc-bin.git) registered for path 'thirdparty/dxc-bin'
+Submodule 'thirdparty/fmt' (https://github.com/fmtlib/fmt.git) registered for path 'thirdparty/fmt'
+Submodule 'thirdparty/smol-v' (https://github.com/aras-p/smol-v) registered for path 'thirdparty/smol-v'
+Submodule 'thirdparty/xxHash' (https://github.com/Cyan4973/xxHash.git) registered for path 'thirdparty/xxHash'
+Submodule 'thirdparty/zstd' (https://github.com/facebook/zstd.git) registered for path 'thirdparty/zstd'
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/XenosRecomp/thirdparty/dxc-bin'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/XenosRecomp/thirdparty/fmt'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/XenosRecomp/thirdparty/xxHash'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/XenosRecomp/thirdparty/smol-v'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/outrun/out/dependencies/XenosRecomp/thirdparty/zstd'...
+From https://github.com/renderbag/dxc-bin
+ * branch            737ac9f51c3d06f0cd1ee7e14dc065bafd52310d -> FETCH_HEAD
+Submodule path 'thirdparty/dxc-bin': checked out '737ac9f51c3d06f0cd1ee7e14dc065bafd52310d'
+From https://github.com/fmtlib/fmt
+ * branch            873670ba3f9e7bc77ec2c1c94b04f1f8bef77e9f -> FETCH_HEAD
+Submodule path 'thirdparty/fmt': checked out '873670ba3f9e7bc77ec2c1c94b04f1f8bef77e9f'
+From https://github.com/aras-p/smol-v
+ * branch            9dd54c379ac29fa148cb1b829bb939ba7381d8f4 -> FETCH_HEAD
+Submodule path 'thirdparty/smol-v': checked out '9dd54c379ac29fa148cb1b829bb939ba7381d8f4'
+From https://github.com/Cyan4973/xxHash
+ * branch            2bf8313b934633b2a5b7e8fd239645b85e10c852 -> FETCH_HEAD
+Submodule path 'thirdparty/xxHash': checked out '2bf8313b934633b2a5b7e8fd239645b85e10c852'
+From https://github.com/facebook/zstd
+ * branch            f7a8bb1263448e5028aceeba606a08fe3809550f -> FETCH_HEAD
+Submodule path 'thirdparty/zstd': checked out 'f7a8bb1263448e5028aceeba606a08fe3809550f'
+  XenosRecomp: parche del port de PC
+Submodule 'thirdparty/FFmpeg' (https://github.com/wmarti/FFmpeg.git) registered for path 'thirdparty/FFmpeg'
+Submodule 'thirdparty/catch2' (https://github.com/catchorg/Catch2.git) registered for path 'thirdparty/catch2'
+Submodule 'thirdparty/cli11' (https://github.com/CLIUtils/CLI11) registered for path 'thirdparty/cli11'
+Submodule 'thirdparty/fmt' (https://github.com/fmtlib/fmt.git) registered for path 'thirdparty/fmt'
+Submodule 'thirdparty/glslang' (https://github.com/KhronosGroup/glslang.git) registered for path 'thirdparty/glslang'
+Submodule 'thirdparty/imgui' (https://github.com/ocornut/imgui.git) registered for path 'thirdparty/imgui'
+Submodule 'thirdparty/inja' (https://github.com/pantor/inja.git) registered for path 'thirdparty/inja'
+Submodule 'thirdparty/libmspack' (https://github.com/kyz/libmspack.git) registered for path 'thirdparty/libmspack'
+Submodule 'thirdparty/o1heap' (https://github.com/pavel-kirienko/o1heap.git) registered for path 'thirdparty/o1heap'
+Submodule 'thirdparty/sdl3' (https://github.com/libsdl-org/SDL) registered for path 'thirdparty/sdl3'
+Submodule 'thirdparty/simde' (https://github.com/simd-everywhere/simde.git) registered for path 'thirdparty/simde'
+Submodule 'thirdparty/snappy' (https://github.com/google/snappy.git) registered for path 'thirdparty/snappy'
+Submodule 'thirdparty/spdlog' (https://github.com/gabime/spdlog.git) registered for path 'thirdparty/spdlog'
+Submodule 'thirdparty/spirv-headers' (https://github.com/KhronosGroup/SPIRV-Headers.git) registered for path 'thirdparty/spirv-headers'
+Submodule 'thirdparty/spirv-tools' (https://github.com/KhronosGroup/SPIRV-Tools.git) registered for path 'thirdparty/spirv-tools'
+Submodule 'thirdparty/tomlplusplus' (https://github.com/marzer/tomlplusplus.git) registered for path 'thirdparty/tomlplusplus'
+Submodule 'thirdparty/tracy' (https://github.com/wolfpld/tracy.git) registered for path 'thirdparty/tracy'
+Submodule 'thirdparty/utfcpp' (https://github.com/nemtrif/utfcpp.git) registered for path 'thirdparty/utfcpp'
+Submodule 'thirdparty/volk' (https://github.com/zeux/volk.git) registered for path 'thirdparty/volk'
+Submodule 'thirdparty/vulkan-headers' (https://github.com/KhronosGroup/Vulkan-Headers.git) registered for path 'thirdparty/vulkan-headers'
+Submodule 'thirdparty/vulkan-memory-allocator' (https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git) registered for path 'thirdparty/vulkan-memory-allocator'
+Submodule 'thirdparty/xxHash' (https://github.com/Cyan4973/xxHash.git) registered for path 'thirdparty/xxHash'
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/FFmpeg'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/catch2'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/cli11'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/fmt'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/inja'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/imgui'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/libmspack'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/o1heap'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/sdl3'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/glslang'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/spdlog'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/snappy'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/spirv-headers'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/tomlplusplus'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/simde'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/utfcpp'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/volk'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/spirv-tools'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/tracy'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/vulkan-memory-allocator'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/xxHash'...
+Cloning into '/home/runner/work/Ferrari-Chic/Ferrari-Chic/third_party/rexglue-sdk/thirdparty/vulkan-headers'...
+From https://github.com/wmarti/FFmpeg
+ * branch            0604b464c7cb4ebc94940cf1f324a3b26b87717c -> FETCH_HEAD
+Submodule path 'thirdparty/FFmpeg': checked out '0604b464c7cb4ebc94940cf1f324a3b26b87717c'
+From https://github.com/catchorg/Catch2
+ * branch            88abf9bf325c798c33f54f6b9220ef885b267f4f -> FETCH_HEAD
+Submodule path 'thirdparty/catch2': checked out '88abf9bf325c798c33f54f6b9220ef885b267f4f'
+From https://github.com/CLIUtils/CLI11
+ * branch            bfffd37e1f804ca4fae1caae106935791696b6a9 -> FETCH_HEAD
+Submodule path 'thirdparty/cli11': checked out 'bfffd37e1f804ca4fae1caae106935791696b6a9'
+From https://github.com/fmtlib/fmt
+ * branch            407c905e45ad75fc29bf0f9bb7c5c2fd3475976f -> FETCH_HEAD
+Submodule path 'thirdparty/fmt': checked out '407c905e45ad75fc29bf0f9bb7c5c2fd3475976f'
+From https://github.com/KhronosGroup/glslang
+ * branch            f4f1d8a352ca1908943aea2ad8c54b39b4879080 -> FETCH_HEAD
+Submodule path 'thirdparty/glslang': checked out 'f4f1d8a352ca1908943aea2ad8c54b39b4879080'
+From https://github.com/ocornut/imgui
+ * branch            6d910d5487d11ca567b61c7824b0c78c569d62f0 -> FETCH_HEAD
+Submodule path 'thirdparty/imgui': checked out '6d910d5487d11ca567b61c7824b0c78c569d62f0'
+From https://github.com/pantor/inja
+ * branch            7d1b4600b68595085a949743331c2e5673f511ea -> FETCH_HEAD
+Submodule path 'thirdparty/inja': checked out '7d1b4600b68595085a949743331c2e5673f511ea'
+From https://github.com/kyz/libmspack
+ * branch            305907723a4e7ab2018e58040059ffb5e77db837 -> FETCH_HEAD
+Submodule path 'thirdparty/libmspack': checked out '305907723a4e7ab2018e58040059ffb5e77db837'
+Submodule path 'thirdparty/o1heap': checked out '388a73fd9007300e5130c5fe352d9ce3288b6dde'
+From https://github.com/libsdl-org/SDL
+ * branch            8bf3b7215ad9fc3deb583c6a3a37c6c67f2e24e4 -> FETCH_HEAD
+Submodule path 'thirdparty/sdl3': checked out '8bf3b7215ad9fc3deb583c6a3a37c6c67f2e24e4'
+From https://github.com/simd-everywhere/simde
+ * branch            71fd833d9666141edcd1d3c109a80e228303d8d7 -> FETCH_HEAD
+Submodule path 'thirdparty/simde': checked out '71fd833d9666141edcd1d3c109a80e228303d8d7'
+From https://github.com/google/snappy
+ * branch            6af9287fbdb913f0794d0148c6aa43b58e63c8e3 -> FETCH_HEAD
+Submodule path 'thirdparty/snappy': checked out '6af9287fbdb913f0794d0148c6aa43b58e63c8e3'
+From https://github.com/gabime/spdlog
+ * branch            79524ddd08a4ec981b7fea76afd08ee05f83755d -> FETCH_HEAD
+Submodule path 'thirdparty/spdlog': checked out '79524ddd08a4ec981b7fea76afd08ee05f83755d'
+From https://github.com/KhronosGroup/SPIRV-Headers
+ * branch            04f10f650d514df88b76d25e83db360142c7b174 -> FETCH_HEAD
+Submodule path 'thirdparty/spirv-headers': checked out '04f10f650d514df88b76d25e83db360142c7b174'
+From https://github.com/KhronosGroup/SPIRV-Tools
+ * branch            04d0b166dcd62e29509bf2aac3ca0c5ccdcb6929 -> FETCH_HEAD
+Submodule path 'thirdparty/spirv-tools': checked out '04d0b166dcd62e29509bf2aac3ca0c5ccdcb6929'
+From https://github.com/marzer/tomlplusplus
+ * branch            30172438cee64926dc41fdd9c11fb3ba5b2ba9de -> FETCH_HEAD
+Submodule path 'thirdparty/tomlplusplus': checked out '30172438cee64926dc41fdd9c11fb3ba5b2ba9de'
+From https://github.com/wolfpld/tracy
+ * branch            05cceee0df3b8d7c6fa87e9638af311dbabc63cb -> FETCH_HEAD
+Submodule path 'thirdparty/tracy': checked out '05cceee0df3b8d7c6fa87e9638af311dbabc63cb'
+From https://github.com/nemtrif/utfcpp
+ * branch            63d64de49fd6b829f7c8694df5ab2ee625cb7134 -> FETCH_HEAD
+Submodule path 'thirdparty/utfcpp': checked out '63d64de49fd6b829f7c8694df5ab2ee625cb7134'
+From https://github.com/zeux/volk
+ * branch            0b17a763ba5643e32da1b2152f8140461b3b7345 -> FETCH_HEAD
+Submodule path 'thirdparty/volk': checked out '0b17a763ba5643e32da1b2152f8140461b3b7345'
+From https://github.com/KhronosGroup/Vulkan-Headers
+ * branch            49f1a381e2aec33ef32adf4a377b5a39ec016ec4 -> FETCH_HEAD
+Submodule path 'thirdparty/vulkan-headers': checked out '49f1a381e2aec33ef32adf4a377b5a39ec016ec4'
+From https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+ * branch            1d8f600fd424278486eade7ed3e877c99f0846b1 -> FETCH_HEAD
+Submodule path 'thirdparty/vulkan-memory-allocator': checked out '1d8f600fd424278486eade7ed3e877c99f0846b1'
+From https://github.com/Cyan4973/xxHash
+ * branch            e626a72bc2321cd320e953a0ccf1584cad60f363 -> FETCH_HEAD
+Submodule path 'thirdparty/xxHash': checked out 'e626a72bc2321cd320e953a0ccf1584cad60f363'
+  SDK: sdk-snapshot
+  SDK: libmspack-real-sources
+  SDK: frame-pacing
+  SDK: ffmpeg-xmaframes-reset
+  SDK: sdl-controller-polling
+  SDK: d3d12-fence-result
+  SDK: timer-queue-wait
+  SDK: async-query-ordering
+  SDK: async-query-fence-event
+  SDK: query-pacing-diagnostics
+  SDK: query-early-submission
+  SDK: query-clock-diagnostics
+  SDK: host-present-policy
+  SDK: spatial-filters
+  SDK: video-aspect
+  SDK: sdk-linux
+  SDK: xma-start-latency
+  SDK: sdk-deck-freeze
+  SDK: sdk-thread-start
+  SDK: sdk-timer-queue-linux
+  SDK: sdk-procmap-query
+  SDK: sdk-android (Ferrari-Chic)
+Dependencias listas en third_party/
