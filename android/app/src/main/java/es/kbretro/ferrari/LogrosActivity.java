@@ -40,6 +40,16 @@ public final class LogrosActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        MusicaLanzador.entrar(this);
+    }
+
+    @Override protected void onStop() {
+        MusicaLanzador.salir();
+        super.onStop();
+    }
+
     @Override public void onWindowFocusChanged(boolean tiene) {
         super.onWindowFocusChanged(tiene);
         if (tiene) Estilo.pantallaCompleta(this);

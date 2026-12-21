@@ -43,19 +43,26 @@ public final class LanzadorActivity extends Activity {
     private MediaPlayer bso;
     private TextView estado;
     private final ImageButton[] botones = new ImageButton[ICONOS.length];
+    private ImageView fondo;
+    private boolean esCuadrado;
     private static int ultimo;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (b == null) Ajustes.limpiarTrucos(this);
+        if (getIntent().getBooleanExtra("salir_app", false)) {
+            finishAndRemoveTask();
+            return;
+        }
         FrameLayout raiz = new FrameLayout(this);
         raiz.setBackgroundColor(Estilo.FONDO);
 
-        ImageView fondo = new ImageView(this);
+        fondo = new ImageView(this);
         fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
         android.graphics.Rect r = getWindowManager().getMaximumWindowMetrics().getBounds();
         float proporcion = (float) Math.max(r.width(), r.height()) / Math.max(1, Math.min(r.width(), r.height()));
-        fondo.setImageResource(recurso(proporcion < 1.5f ? "fondo_cuadrado" : "fondo_panoramico"));
+        esCuadrado = proporcion < 1.5f;
+        fondo.setImageResource(recurso(Ajustes.nombreFondo(this, esCuadrado)));
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
 
         // Degradado abajo para que los botones se lean sobre la carretera.
@@ -70,7 +77,7 @@ public final class LanzadorActivity extends Activity {
         fila.setClipChildren(false);
         fila.setClipToPadding(false);
         fila.setPadding(0, Estilo.dp(this, 12), 0, Estilo.dp(this, 10));
-        int lado = Math.min(Estilo.dp(this, 96), Math.round(Math.min(r.width(), r.height()) * 0.22f));
+        int lado = Math.min(Estilo.dp(this, 76), Math.round(Math.min(r.width(), r.height()) * 0.175f));
         for (int i = 0; i < ICONOS.length; i++) {
             final int n = i;
             ImageButton boton = new ImageButton(this);
@@ -89,7 +96,7 @@ public final class LanzadorActivity extends Activity {
             boton.setAlpha(0.85f);
             boton.setOnClickListener(v -> pulsar(n));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(lado, lado);
-            lp.setMargins(Estilo.dp(this, 10), 0, Estilo.dp(this, 10), 0);
+            lp.setMargins(Estilo.dp(this, 8), 0, Estilo.dp(this, 8), 0);
             fila.addView(boton, lp);
             botones[i] = boton;
         }
@@ -134,7 +141,7 @@ public final class LanzadorActivity extends Activity {
             case 2: startActivity(new Intent(this, OpcionesActivity.class)); break;
             case 3: startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, 1)); break;
             case 4: startActivity(new Intent(this, BackupActivity.class)); break;
-            default: finishAndRemoveTask(); break;
+            default: MusicaLanzador.parar(); finishAndRemoveTask(); break;
         }
     }
 
@@ -181,7 +188,7 @@ public final class LanzadorActivity extends Activity {
             Toast.makeText(this, "No se pudo preparar outrun.toml: " + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
-        pararMusica();
+        MusicaLanzador.parar();
         startActivity(new Intent(this, JuegoActivity.class));
     }
 
@@ -405,105 +412,22 @@ public final class LanzadorActivity extends Activity {
         f.delete();
     }
 
-    // ------------------------------------------------------------------ BSO
-    private static final String[] PISTAS_JUEGO = {
-            "03_Passing_Breeze.xma",
-            "01_Splash_wave.xma",
-            "02_magical_sound_shower.xma",
-            "04_Risky_Ride.xma",
-            "05_Shiny_World.xma",
-            "06_Night_Flight.xma",
-            "07_Life_was_a_Bore.xma",
-    };
-    private int pistaIndice = 0;
-    private volatile boolean bsoActiva = false;
-    private volatile boolean xmaCargada = false;
-
-    private void empezarMusica() {
-        bsoActiva = true;
-        if (bso != null || !Ajustes.musica(this)) return;
-        File sonidoDir = new File(Ajustes.juego(this), "Sound");
-        if (sonidoDir.isDirectory()) {
-            File xma = new File(sonidoDir, PISTAS_JUEGO[pistaIndice % PISTAS_JUEGO.length]);
-            if (xma.isFile()) {
-                reproducirXma(xma);
-                return;
-            }
-        }
-        try {
-            String archivo = null;
-            for (String a : getAssets().list("")) if (a.startsWith("bso.")) archivo = a;
-            if (archivo == null) return;
-            AssetFileDescriptor fd = getAssets().openFd(archivo);
-            bso = new MediaPlayer();
-            bso.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
-            fd.close();
-            bso.setLooping(true);
-            bso.setVolume(0.7f, 0.7f);
-            bso.prepare();
-            bso.start();
-        } catch (IOException | RuntimeException e) {
-            android.util.Log.w("Ferrari", "BSO", e);
-            pararMusica();
-        }
+    @Override protected void onStart() {
+        super.onStart();
+        MusicaLanzador.entrar(this);
     }
 
-    private void reproducirXma(File xma) {
-        File cacheDir = new File(Ajustes.carpeta(this), "cache/bso_v2");
-        File wav = new File(cacheDir, xma.getName().replace(".xma", ".wav"));
-        if (wav.isFile() && wav.length() > 44) {
-            iniciarWav(wav);
-            return;
-        }
-        new Thread(() -> {
-            try {
-                cacheDir.mkdirs();
-                if (!xmaCargada) {
-                    System.loadLibrary("rexruntime");
-                    System.loadLibrary("main");
-                    xmaCargada = true;
-                }
-                if (Nativo.decodificarXma(xma.getAbsolutePath(), wav.getAbsolutePath())) {
-                    runOnUiThread(() -> {
-                        if (bsoActiva && Ajustes.musica(this) && bso == null) iniciarWav(wav);
-                    });
-                }
-            } catch (Throwable t) {
-                android.util.Log.w("Ferrari", "BSO XMA", t);
-            }
-        }, "bso-xma").start();
-    }
-
-    private void iniciarWav(File wav) {
-        try {
-            bso = new MediaPlayer();
-            bso.setDataSource(wav.getAbsolutePath());
-            bso.setLooping(true);
-            bso.setVolume(0.45f, 0.45f);
-            bso.prepare();
-            bso.start();
-        } catch (IOException | RuntimeException e) {
-            android.util.Log.w("Ferrari", "BSO WAV", e);
-            pararMusica();
-        }
-    }
-
-    private void pararMusica() {
-        bsoActiva = false;
-        if (bso != null) { bso.release(); bso = null; }
+    @Override protected void onStop() {
+        MusicaLanzador.salir();
+        super.onStop();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        if (fondo != null) fondo.setImageResource(recurso(Ajustes.nombreFondo(this, esCuadrado)));
         Estilo.pantallaCompleta(this);
-        empezarMusica();
         botones[ultimo].requestFocus();
         Errores.avisar(this);
-    }
-
-    @Override protected void onPause() {
-        pararMusica();
-        super.onPause();
     }
 
     // ------------------------------------------------------------------ mando

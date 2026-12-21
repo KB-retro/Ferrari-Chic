@@ -51,7 +51,7 @@ final class Ajustes {
             }
             aplicarPerfilRecomendado(c);
         } else if (!prefs(c).getString("perfil_soc", "").equals(perfilSoC())
-                || ("sd865_d8300".equals(perfilSoC()) && !prefs(c).getBoolean("perfil_d8300_v2", false))) {
+                || ("sd865_d8300".equals(perfilSoC()) && !prefs(c).getBoolean("perfil_d8300_v3", false))) {
             aplicarPerfilRecomendado(c);
         }
         if (!prefs(c).getBoolean("aspecto_auto_v1", false)) {
@@ -117,7 +117,7 @@ final class Ajustes {
     static String nombrePerfilDetectado() {
         switch (perfilSoC()) {
             case "sd8g2": return "Gama alta (SD 8 Gen 2+): 1.5x 1080p, CAS, AF 4x, HUD HD";
-            case "sd865_d8300": return "Equilibrado (Dimensity 8300 / SD 865+): 0.75x, sin AF/CAS, HUD HD";
+            case "sd865_d8300": return "Equilibrado (Dimensity 8300 / SD 865+): 1x, CAS, AF 4x, HUD HD";
             default: return "Rendimiento (gama media): 0.75x, FSR, HUD HD";
         }
     }
@@ -134,9 +134,9 @@ final class Ajustes {
             poner(c, "outrun_present_filter", "1");
         } else if ("sd865_d8300".equals(perfil)) {
             poner(c, "resolution_scale", "1");
-            poner(c, "gpu_native_scale_pct", "75");
-            poner(c, "gpu_native_texture_filtering", "0");
-            poner(c, "outrun_present_filter", "0");
+            poner(c, "gpu_native_scale_pct", "100");
+            poner(c, "gpu_native_texture_filtering", "2");
+            poner(c, "outrun_present_filter", "1");
         } else {
             poner(c, "resolution_scale", "1");
             poner(c, "gpu_native_scale_pct", "75");
@@ -145,14 +145,15 @@ final class Ajustes {
         }
         poner(c, "gpu_native_msaa", "1");
         poner(c, "outrun_hud", "2");
-        poner(c, "occlusion_query_enable", "sd8g2".equals(perfil) ? "true" : "false");
+        poner(c, "occlusion_query_enable",
+                ("sd8g2".equals(perfil) || "sd865_d8300".equals(perfil)) ? "true" : "false");
         poner(c, "outrun_aspect_ratio", aspectoRecomendado(c));
         poner(c, "vsync", "true");
         poner(c, "show_fps", "false");
         poner(c, "outrun_frame_rate", "60");
         prefs(c).edit().putString("perfil_soc", perfil)
                 .putBoolean("aspecto_auto_v1", true)
-                .putBoolean("perfil_d8300_v2", true)
+                .putBoolean("perfil_d8300_v3", true)
                 .apply();
     }
 
@@ -288,5 +289,18 @@ final class Ajustes {
     /** 0 = botones (izquierda/derecha), 1 = inclinar el móvil. */
     static int direccion(Context c) { return prefs(c).getInt("direccion", 0); }
     static boolean musica(Context c) { return prefs(c).getBoolean("musica", true); }
+    /** 0 = Retro (A, por defecto), 1 = Clásico (B), 2 = Moderno (C). */
+    static int fondoLanzador(Context c) {
+        int v = prefs(c).getInt("fondo_lanzador", 0);
+        return v >= 0 && v <= 2 ? v : 0;
+    }
+    static String nombreFondo(Context c, boolean cuadrado) {
+        String sufijo = cuadrado ? "cuadrado" : "panoramico";
+        switch (fondoLanzador(c)) {
+            case 1: return "fondo_clasico_" + sufijo;
+            case 2: return "fondo_moderno_" + sufijo;
+            default: return "fondo_" + sufijo;
+        }
+    }
     static boolean rendimientoSostenido(Context c) { return prefs(c).getBoolean("sostenido", false); }
 }

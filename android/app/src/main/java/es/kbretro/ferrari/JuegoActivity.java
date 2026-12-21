@@ -302,7 +302,9 @@ public final class JuegoActivity extends SDLActivity {
             salidaVoluntaria = true;
             Ajustes.limpiarTrucos(this);
             Errores.terminar(this);
-            finishAndRemoveTask();
+            startActivity(new Intent(this, LanzadorActivity.class)
+                    .putExtra("salir_app", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             android.os.Process.killProcess(android.os.Process.myPid());
         });
         menu = new AlertDialog.Builder(this).setView(caja).create();

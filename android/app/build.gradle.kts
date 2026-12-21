@@ -12,7 +12,7 @@ val prepareSdlJava by tasks.registering(Copy::class) {
 // Launcher art (arte/) and the PC port's settings template, packaged at build time.
 val prepareArt by tasks.registering(Copy::class) {
     from(repository.resolve("arte")) {
-        include("fondo_panoramico.jpg", "fondo_cuadrado.jpg", "iconos/icono_*.png")
+        include("fondo_*.jpg", "iconos/icono_*.png")
         eachFile { path = name }
     }
     into(layout.buildDirectory.dir("generated/arte/drawable-nodpi"))

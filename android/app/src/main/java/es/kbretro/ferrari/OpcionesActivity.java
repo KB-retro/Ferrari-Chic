@@ -24,6 +24,7 @@ public final class OpcionesActivity extends Activity {
     private int seccion;
     private boolean enJuego, necesitaReinicio, reiniciarAlSalir;
     private LinearLayout pestanas, filas, barraReinicio;
+    private ImageView fondo;
     private TextView avisoReinicio;
 
     /** Una fila «nombre  ◀ valor ▶». */
@@ -36,9 +37,10 @@ public final class OpcionesActivity extends Activity {
         enJuego = getIntent().getBooleanExtra(EN_JUEGO, false);
 
         FrameLayout raiz = new FrameLayout(this);
-        ImageView fondo = new ImageView(this);
+        fondo = new ImageView(this);
         fondo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        fondo.setImageResource(getResources().getIdentifier("fondo_panoramico", "drawable", getPackageName()));
+        fondo.setImageResource(getResources().getIdentifier(
+                Ajustes.nombreFondo(this, false), "drawable", getPackageName()));
         fondo.setAlpha(0.35f);
         raiz.setBackgroundColor(Estilo.FONDO);
         raiz.addView(fondo, new FrameLayout.LayoutParams(-1, -1));
@@ -120,7 +122,18 @@ public final class OpcionesActivity extends Activity {
                 });
                 fila("Música del lanzador", new String[] { "No", "Sí" }, new Valor() {
                     public int leer() { return Ajustes.musica(c) ? 1 : 0; }
-                    public void poner(int v) { Ajustes.prefs(c).edit().putBoolean("musica", v == 1).apply(); }
+                    public void poner(int v) {
+                        Ajustes.prefs(c).edit().putBoolean("musica", v == 1).apply();
+                        MusicaLanzador.actualizar(c);
+                    }
+                });
+                fila("Fondo del lanzador", new String[] { "Retro", "Clásico", "Moderno" }, new Valor() {
+                    public int leer() { return Ajustes.fondoLanzador(c); }
+                    public void poner(int v) {
+                        Ajustes.prefs(c).edit().putInt("fondo_lanzador", v).apply();
+                        if (fondo != null) fondo.setImageResource(getResources().getIdentifier(
+                                Ajustes.nombreFondo(c, false), "drawable", getPackageName()));
+                    }
                 });
                 fila("Vibración del juego", new String[] { "No", "Suave", "Media", "Fuerte" }, pref("vibracion", 2));
                 toml("Volumen inicial del juego corregido", "outrun_audio_initial_volume", new String[] { "No", "Sí" },
@@ -369,6 +382,16 @@ public final class OpcionesActivity extends Activity {
     @Override public void finish() {
         if (enJuego) prepararResultado(reiniciarAlSalir);
         super.finish();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        MusicaLanzador.entrar(this);
+    }
+
+    @Override protected void onStop() {
+        MusicaLanzador.salir();
+        super.onStop();
     }
 
     @Override public void onWindowFocusChanged(boolean tiene) {
