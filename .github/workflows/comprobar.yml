@@ -17,6 +17,8 @@ concurrency:
 
 jobs:
   nativo:
+    # Los commits con [apk] ya compilan y auditan todo en apk.yml; evitar doble Gradle/Maven 429.
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[apk]')
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -50,7 +52,7 @@ jobs:
           (yes || true) | "$SDKM" --licenses > /dev/null 2>&1 || true
           "$SDKM" --install "platforms;android-37.0" > /dev/null 2>&1 || true
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon -q compileReleaseJavaWithJavac 2>&1 | tail -80 > registro/1b-java.txt
+          for i in 1 2 3; do ./gradlew --no-daemon -q compileReleaseJavaWithJavac 2>&1 | tail -80 > registro/1b-java.txt && break; sleep 20; done
           echo "Java OK" >> registro/1b-java.txt
           # Lint: llamadas a API más nuevas que minSdk (Android 11) y otros errores.
           ./gradlew --no-daemon -q lintRelease > /dev/null 2>&1 || true
@@ -116,7 +118,9 @@ jobs:
       - name: APK de prueba (no se publica)
         run: |
           set -o pipefail
-          ./gradlew --no-daemon -q assembleRelease 2>&1 | tail -60 > registro/5-apk.txt || { tail -40 registro/5-apk.txt; exit 1; }
+          OK=0
+          for i in 1 2 3; do ./gradlew --no-daemon -q assembleRelease 2>&1 | tail -60 > registro/5-apk.txt && { OK=1; break; }; sleep 20; done
+          [ "$OK" = 1 ] || { tail -40 registro/5-apk.txt; exit 1; }
           ls -la android/app/build/outputs/apk/release/ >> registro/5-apk.txt
           # Sin los nombres de los archivos del juego (la rama de registros es pública).
           unzip -l android/app/build/outputs/apk/release/*.apk | grep -E "\.so|assets/" | grep -v "assets/juego/" >> registro/5-apk.txt
