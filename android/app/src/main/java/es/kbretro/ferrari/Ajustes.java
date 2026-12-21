@@ -32,8 +32,11 @@ final class Ajustes {
         return new File(juego(c), "default.xex").isFile() && new File(carpeta(c), "importado.txt").isFile();
     }
 
+    static final String RELAY_ONLINE_DEFECTO = "51.170.39.110:30760";
+
     static File toml(Context c) { return new File(carpeta(c), "outrun.toml"); }
     static File pcSettings(Context c) { return new File(carpeta(c), "pc-settings.toml"); }
+    static File mpSettings(Context c) { return new File(carpeta(c), "multiplayer-settings.toml"); }
 
     /** Crea outrun.toml desde la plantilla del port de PC y fija lo que Android necesita. */
     static void prepararToml(Context c) throws IOException {
@@ -50,6 +53,19 @@ final class Ajustes {
         if (!prefs(c).getBoolean("aspecto_auto_v1", false)) {
             poner(c, "outrun_aspect_ratio", aspectoRecomendado(c));
             prefs(c).edit().putBoolean("aspecto_auto_v1", true).apply();
+        }
+        if (!prefs(c).getBoolean("online_relay_v1", false)) {
+            String actualRelay = leerEn(f, "net_relay_server");
+            if (actualRelay == null || actualRelay.isEmpty()) {
+                poner(c, "net_relay_server", "\"" + RELAY_ONLINE_DEFECTO + "\"");
+            }
+            poner(c, "net_private_match", "true");
+            poner(c, "outrun_local_sessions", "true");
+            File mp = mpSettings(c);
+            if (mp.isFile() && "".equals(leerEn(mp, "relay_server"))) {
+                ponerEn(mp, "relay_server", "\"" + RELAY_ONLINE_DEFECTO + "\"", true);
+            }
+            prefs(c).edit().putBoolean("online_relay_v1", true).apply();
         }
         // Renderizador: usar siempre Plume (el nativo del port de PC) cuando el APK lo trae.
         boolean plume = hayPlume(c);
@@ -221,6 +237,11 @@ final class Ajustes {
         File tmp = new File(f.getPath() + ".tmp");
         Files.write(tmp.toPath(), lineas, StandardCharsets.UTF_8);
         if (!tmp.renameTo(f)) throw new IOException("rename");
+    }
+
+    static void limpiarTrucos(Context c) {
+        prefs(c).edit().putBoolean("truco_gas", false).putInt("truco_vel", 2).apply();
+        if (toml(c).isFile()) poner(c, "gpu_native_test_timer", "0");
     }
 
     /** valor tal cual va en TOML: true, 2, "texto". */

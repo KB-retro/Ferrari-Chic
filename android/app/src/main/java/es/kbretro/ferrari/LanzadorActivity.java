@@ -47,6 +47,7 @@ public final class LanzadorActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (b == null) Ajustes.limpiarTrucos(this);
         FrameLayout raiz = new FrameLayout(this);
         raiz.setBackgroundColor(Estilo.FONDO);
 

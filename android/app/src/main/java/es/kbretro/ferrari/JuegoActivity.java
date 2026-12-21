@@ -164,6 +164,12 @@ public final class JuegoActivity extends SDLActivity {
         super.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
+    private long avisoOnlineEn = 0;
+
+    private boolean enOnlineActivo() {
+        try { return Nativo.enPartidaMultijugador(); } catch (UnsatisfiedLinkError e) { return false; }
+    }
+
     private void pausarJuego(boolean p) {
         if (juegoPausado == p) return;
         juegoPausado = p;
@@ -202,6 +208,7 @@ public final class JuegoActivity extends SDLActivity {
 
     void reiniciarJuego() {
         salidaVoluntaria = true;
+        Ajustes.limpiarTrucos(this);
         Errores.terminar(this);
         startActivity(new Intent(this, LanzadorActivity.class)
                 .putExtra("auto_jugar", true)
@@ -223,6 +230,15 @@ public final class JuegoActivity extends SDLActivity {
         if (isFinishing() || (menu != null && menu.isShowing())
                 || (ajustesDialog != null && ajustesDialog.isShowing())
                 || (logrosDialog != null && logrosDialog.isShowing())) return;
+        if (enOnlineActivo()) {
+            long ahora = android.os.SystemClock.uptimeMillis();
+            if (ahora - avisoOnlineEn > 2000) {
+                avisoOnlineEn = ahora;
+                android.widget.Toast.makeText(this, "Menú rápido deshabilitado en partida online",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if (android.os.SystemClock.uptimeMillis() - menuCerradoEn < 400) return;
         if (tactiles != null) tactiles.soltarTodo();
         pausarJuego(true);
@@ -266,6 +282,7 @@ public final class JuegoActivity extends SDLActivity {
         opcion(caja, "⌂  Volver al lanzador", false, this::volverAlLanzador);
         opcion(caja, "✕  Salir del juego", false, () -> {
             salidaVoluntaria = true;
+            Ajustes.limpiarTrucos(this);
             Errores.terminar(this);
             finishAndRemoveTask();
             android.os.Process.killProcess(android.os.Process.myPid());
@@ -307,6 +324,7 @@ public final class JuegoActivity extends SDLActivity {
 
     private void volverAlLanzador() {
         salidaVoluntaria = true;
+        Ajustes.limpiarTrucos(this);
         Errores.terminar(this);
         startActivity(new Intent(this, LanzadorActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -367,7 +385,10 @@ public final class JuegoActivity extends SDLActivity {
         super.onDestroy();
         // El runtime y SDL no se pueden arrancar dos veces en el mismo proceso: al terminar
         // la partida (Salir del juego del propio OutRun incluido) se cierra el proceso :juego.
-        if (fin) android.os.Process.killProcess(android.os.Process.myPid());
+        if (fin) {
+            Ajustes.limpiarTrucos(this);
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     private void iniciarAdpf() {

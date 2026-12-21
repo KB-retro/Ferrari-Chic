@@ -7334,6 +7334,19 @@ zA4kHIhxJ#VWV1pHI#50H`Ojw$&%fJt`*WP(kM$qh{v$Leu>`a`H!Sz#l_>n753_iI
 zsyoBpPZtqMa=~OyMmM=X+%N?%rX({s*TZ<DU=)mkQ7{Td!6+C7qhJ(_f>AIEM!_f;
 s1*2dTjDk@x3P!;w7zKk1G${UMJrpKf_x%620+7o*UHx3vIVCg!0Gn6veE<Le
 
+diff --git a/packaging/outrun.toml b/packaging/outrun.toml
+index f738fe9..9a25fd0 100644
+--- a/packaging/outrun.toml
++++ b/packaging/outrun.toml
+@@ -56,7 +56,7 @@ net_private_match = true
+ net_address = ""
+ net_join_address = ""
+ net_player_name = ""
+-net_relay_server = ""
++net_relay_server = "51.170.39.110:30760"
+ log_level = "info"
+ 
+ # Plume native renderer (default). Set false for the original Xenos renderer.
 diff --git a/src/atomic_file_posix.h b/src/atomic_file_posix.h
 index 912144c..0d45bd1 100644
 --- a/src/atomic_file_posix.h
@@ -7622,7 +7635,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/multiplayer_options.cpp b/src/multiplayer_options.cpp
-index 58c8d55..d9f4339 100644
+index 58c8d55..3b615a8 100644
 --- a/src/multiplayer_options.cpp
 +++ b/src/multiplayer_options.cpp
 @@ -23,6 +23,7 @@
@@ -7833,7 +7846,13 @@ index 58c8d55..d9f4339 100644
      }
      ImGui::PopStyleColor(8);ImGui::PopStyleVar(3);
      bool show=false;PingSnapshot sample;
-@@ -217,6 +269,12 @@ void Load(const std::filesystem::path& config) {
+@@ -212,11 +264,17 @@ std::unique_ptr<OptionsDialog> dialog;
+ void Load(const std::filesystem::path& config) {
+   settingsPath=config.parent_path()/"multiplayer-settings.toml";
+   saved={rex::kernel::xam::netplay::PlayerName("Player"),false};
+-  try {saved=LoadOrCreatePreferences(settingsPath,rex::cvar::GetFlagByName("net_player_name"),rex::cvar::GetFlagByName("net_join_address"));settingsLoaded=true;}
++  try {saved=LoadOrCreatePreferences(settingsPath,rex::cvar::GetFlagByName("net_player_name"),rex::cvar::GetFlagByName("net_join_address"),rex::cvar::GetFlagByName("net_relay_server"),rex::cvar::GetFlagByName("net_room"));settingsLoaded=true;}
+   catch(const std::exception& e){REXLOG_ERROR("Multiplayer settings not loaded: {}",e.what());}
    rex::cvar::SetFlagByName("net_player_name",saved.name);
    if(saved.hostAddressSpecified)rex::cvar::SetFlagByName("net_join_address",saved.hostAddress);
    else saved.hostAddress=rex::cvar::GetFlagByName("net_join_address");
@@ -7857,7 +7876,7 @@ index 58c8d55..d9f4339 100644
    rex::kernel::xam::netplay::FillLocalXnAddr(xnaddr);
    uint32_t local=0;std::memcpy(&local,xnaddr,4);
 diff --git a/src/multiplayer_settings.cpp b/src/multiplayer_settings.cpp
-index 2616a70..61b0b0e 100644
+index 2616a70..a2b259b 100644
 --- a/src/multiplayer_settings.cpp
 +++ b/src/multiplayer_settings.cpp
 @@ -36,6 +36,20 @@ std::string ValidateName(std::string_view name) {
@@ -7920,8 +7939,23 @@ index 2616a70..61b0b0e 100644
        "local_name = \"" + preferences.localName + "\"\n";
  #if !defined(_WIN32)
    files::WriteStaged(path, bytes, replace, "Save multiplayer settings");
+@@ -129,10 +152,13 @@ std::string RandomDefaultName() {
+   return std::string(kDefaultPlayerNames[pick(entropy)]);
+ }
+ Preferences LoadOrCreatePreferences(const std::filesystem::path& path,
+-                                    std::string_view configuredName,std::string_view legacyHost) {
++                                    std::string_view configuredName,std::string_view legacyHost,
++                                    std::string_view configuredRelay,std::string_view configuredRoom) {
+   if (auto existing = LoadPreferences(path)) return *existing;
+   Preferences first{configuredName.empty() ? RandomDefaultName() : std::string(configuredName), false};
+   first.hostAddress=std::string(legacyHost);first.hostAddressSpecified=true;
++  first.relayServer=std::string(configuredRelay);first.relayServerSpecified=!first.relayServer.empty();
++  first.room=std::string(configuredRoom);first.roomSpecified=!first.room.empty();
+   try {
+     // Two first launches must not replace each other's chosen identity.
+     WritePreferences(path, first, false);
 diff --git a/src/multiplayer_settings.h b/src/multiplayer_settings.h
-index e53d052..cddae5e 100644
+index e53d052..a350ded 100644
 --- a/src/multiplayer_settings.h
 +++ b/src/multiplayer_settings.h
 @@ -10,14 +10,23 @@ struct Preferences {
@@ -7949,11 +7983,30 @@ index e53d052..cddae5e 100644
  std::string ValidateLocalName(std::string_view name);
  // The initials local high scores get: the local name, else the pool's local
  // name for a pool online name, else the online name's first letters and
+@@ -28,7 +37,9 @@ std::optional<Preferences> LoadPreferences(const std::filesystem::path& path);
+ // default is saved once; failure does not overwrite unreadable/invalid settings.
+ Preferences LoadOrCreatePreferences(const std::filesystem::path& path,
+                                     std::string_view configuredName,
+-                                    std::string_view legacyHost = {});
++                                    std::string_view legacyHost = {},
++                                    std::string_view configuredRelay = {},
++                                    std::string_view configuredRoom = {});
+ std::string RandomDefaultName();
+ void SavePreferences(const std::filesystem::path& path, const Preferences& preferences);
+ }
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..b4af3ec 100644
+index 5b856b6..2c7f6ab 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
-@@ -154,23 +154,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
+@@ -68,6 +68,7 @@
+ #include <rex/chrono/clock.h>
+ #include <rex/cvar.h>
+ #include <rex/hook.h>
++#include <rex/kernel/xam/netplay.h>
+ #include <rex/logging/api.h>
+ #include <rex/runtime.h>
+ #include <rex/system/interfaces/graphics.h>
+@@ -154,23 +155,42 @@ REXCVAR_DEFINE_BOOL(gpu_native_all_mips, false, "GPU",
                      "Native renderer test: build a full mip chain for every texture");
  // 4 by default: the game draws its scene 4x multisampled, and the Xenos path
  // keeps that (native at 1x showed stair-stepped edges Xenos doesn't have).
@@ -7996,7 +8049,7 @@ index 5b856b6..b4af3ec 100644
  REXCVAR_DEFINE_BOOL(gpu_native_skip_resolves, false, "GPU",
                      "Native renderer test: ignore resolves (wrong picture; for timing only)");
  REXCVAR_DEFINE_INT32(gpu_native_profile_frame, 0, "GPU",
-@@ -474,7 +493,9 @@ bool pipeline_ok(const RenderPipeline* p) {
+@@ -474,7 +494,9 @@ bool pipeline_ok(const RenderPipeline* p) {
    return static_cast<const VulkanGraphicsPipeline*>(p)->vk != VK_NULL_HANDLE;
  #endif
  }
@@ -8007,7 +8060,7 @@ index 5b856b6..b4af3ec 100644
  // gpu_native_hide_left_edge: guest pixel columns at x = 0 the menus draw red.
  constexpr uint32_t kHiddenEdgeColumns = 2;
  constexpr RenderFormat kSceneFormat = RenderFormat::B8G8R8A8_UNORM;
-@@ -2467,7 +2488,7 @@ bool record_vk_readback(RenderCommandList* l, RenderTexture* src, uint32_t k) {
+@@ -2467,7 +2489,7 @@ bool record_vk_readback(RenderCommandList* l, RenderTexture* src, uint32_t k) {
    // With gpu_native_hide_left_edge, columns [s, 2s) also go to [0, s)
    // (s = the hidden columns at this render scale): two regions that write
    // different bytes.
@@ -8016,7 +8069,7 @@ index 5b856b6..b4af3ec 100644
    VkBufferImageCopy regions[2]{};
    for (VkBufferImageCopy& r : regions) {
      r.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-@@ -2567,6 +2588,12 @@ bool ensure_device() {
+@@ -2567,6 +2589,12 @@ bool ensure_device() {
        kDepthFormat = RenderFormat::D32_FLOAT_S8_UINT;
        REXKRNL_INFO("ORNATIVE no D24S8 depth target on this Vulkan device: D32_FLOAT_S8 instead");
      }
@@ -8029,7 +8082,7 @@ index 5b856b6..b4af3ec 100644
    } else {
  #if !OUTRUN_D3D12
      return fail("the SDK presenter is not Vulkan");
-@@ -2599,6 +2626,8 @@ bool ensure_device() {
+@@ -2599,6 +2627,8 @@ bool ensure_device() {
                   : REXCVAR_GET(gpu_native_vk_deferred_present) ? "deferred present at Swap (game thread)"
                                                                : "waited for, copied and presented at Swap (game thread)");
    g_scene_scale = uint32_t(std::clamp(outrun::ActiveRenderScale(), 1, 3));
@@ -8038,7 +8091,7 @@ index 5b856b6..b4af3ec 100644
    {
      // The game's own frame size, not the video mode's. 0x820EC590 asks XGetVideoMode and
      // looks the display size up in its mode table at 0x82596CA0 (19 entries of 264 bytes:
-@@ -2616,10 +2645,10 @@ bool ensure_device() {
+@@ -2616,10 +2646,10 @@ bool ensure_device() {
      }
      // The table holds 640x480, 640x576, 720x480, 1024x768 and 1280x720 only, so any
      // other video mode (1920x1080, 2560x1440, 3840x2160...) draws 1280x720.
@@ -8053,7 +8106,7 @@ index 5b856b6..b4af3ec 100644
    }
    if (!setup_presenter_output()) {
      g.out = {};
-@@ -2779,8 +2808,8 @@ void set_size_for(uint32_t rt, uint32_t depth, uint32_t& w, uint32_t& h) {
+@@ -2779,8 +2809,8 @@ void set_size_for(uint32_t rt, uint32_t depth, uint32_t& w, uint32_t& h) {
    const uint32_t d = g32(depth + 36);
    const uint32_t sw = ((d >> 18) & 0x3FFF) + 1, sh = ((d >> 3) & 0x7FFF) + 1;
    if (sw > 4096 || sh > 4096) return;
@@ -8064,7 +8117,7 @@ index 5b856b6..b4af3ec 100644
  }
  
  // A colour and depth target set of this size and sample count, made the bound
-@@ -3638,7 +3667,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
+@@ -3638,7 +3668,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
  // Linux: the key's name in a bold face from the system fonts, with stb_truetype
  // (as GDI's DrawText does on Windows: em height, centred, grey anti-aliasing).
  std::vector<uint8_t> load_key_font() {
@@ -8074,7 +8127,7 @@ index 5b856b6..b4af3ec 100644
                             "/usr/share/fonts/TTF/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                             "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-@@ -4169,7 +4199,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+@@ -4169,7 +4200,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
          }
        hard[size_t(y) * w + x] = ok;
      }
@@ -8083,7 +8136,7 @@ index 5b856b6..b4af3ec 100644
    std::vector<uint8_t> out(size_t(W) * H * 4);
    for (size_t i = 0; i < size_t(W) * H; ++i) {
      float a = std::clamp(big[i * 4 + 3], 0.0f, 1.0f);
-@@ -4237,6 +4267,17 @@ struct Made {
+@@ -4237,6 +4268,17 @@ struct Made {
  std::mutex g_cache_mutex;
  std::unordered_map<uint64_t, std::shared_ptr<const Made>> g_cache;
  std::unordered_set<uint64_t> g_building;
@@ -8101,7 +8154,7 @@ index 5b856b6..b4af3ec 100644
  
  uint64_t cache_key(uint64_t hash, int mode) { return hash ^ (uint64_t(mode) << 60); }
  
-@@ -4246,14 +4287,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
+@@ -4246,14 +4288,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
    return it != g_cache.end() ? it->second : nullptr;
  }
  
@@ -8119,7 +8172,7 @@ index 5b856b6..b4af3ec 100644
          if (!(r.flags & kRace)) continue;
          for (uint32_t y = r.y; y < std::min(r.y + r.h, h); ++y)
            for (uint32_t x = r.x; x < std::min(r.x + r.w, w); ++x) std::memset(&base[(size_t(y) * w + x) * 4], 0, 4);
-@@ -4261,40 +4302,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4261,40 +4303,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
        made->rgba = std::move(base);
        made->w = w;
        made->h = h;
@@ -8234,7 +8287,7 @@ index 5b856b6..b4af3ec 100644
            const uint32_t x0 = std::min(r.x * k, made->w), y0 = std::min(r.y * k, made->h);
            const uint32_t x1 = std::min((r.x + r.w) * k, made->w), y1 = std::min((r.y + r.h) * k, made->h);
            // Brightness (over black), blurred by 0.3 texel so the 18 x 21 texel
-@@ -4340,14 +4424,15 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4340,14 +4425,15 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
          }
        }
      }
@@ -8254,7 +8307,7 @@ index 5b856b6..b4af3ec 100644
  }
  
  // Prepares a HUD texture for the current mode; false for other textures.
-@@ -4356,12 +4441,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4356,12 +4442,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
    pending = false;
    if (((f[5] >> 9) & 3) == 3) return false;
    const Texture* e = find(content);
@@ -8273,7 +8326,7 @@ index 5b856b6..b4af3ec 100644
          while (std::max(made->w, made->h) >> levels) ++levels;
        fill_rgba_levels(p, made->rgba, made->w, made->h, levels);
        p.hud_mode = int8_t(m);
-@@ -4369,10 +4456,10 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4369,10 +4457,10 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
      }
      pending = true;
      std::lock_guard<std::mutex> lock(g_cache_mutex);
@@ -8286,7 +8339,7 @@ index 5b856b6..b4af3ec 100644
      }
    }
    prepare_texture(f, addr, tex, p);
-@@ -5059,7 +5146,14 @@ void bind_target() {
+@@ -5059,7 +5147,14 @@ void bind_target() {
    g.bound_h = g_scene_h;
  }
  
@@ -8301,7 +8354,7 @@ index 5b856b6..b4af3ec 100644
    take_shader_ops();  // (every draw calls this before looking up its shaders)
    if (g.recording) return;
    if (g.frames == 300 || g.frames == 3600) {
-@@ -5191,7 +5285,7 @@ void set_common_state(uint32_t dev) {
+@@ -5191,7 +5286,7 @@ void set_common_state(uint32_t dev) {
    if (f[2] <= 0 || f[3] <= 0 || (g32(dev + 10572) & 0x3F) == 0) {
      f[0] = f[1] = 0; f[2] = float(kGuestW); f[3] = float(kGuestH); f[4] = 0; f[5] = 1;
    }
@@ -8310,7 +8363,7 @@ index 5b856b6..b4af3ec 100644
    // Perfect Dark sets an inverted depth range (MinZ 1, MaxZ 0: reversed depth,
    // cleared to 0 and tested GREATER_EQUAL); GoldenEye's "MaxZ 1 if not above
    // MinZ" flattened all its depth to 1. Kept as given, within [0, 1].
-@@ -5206,8 +5300,9 @@ void set_common_state(uint32_t dev) {
+@@ -5206,8 +5301,9 @@ void set_common_state(uint32_t dev) {
      const uint32_t tl = g32(dev + kDevWindowScissorTL), br = g32(dev + kDevWindowScissorBR);
      const int32_t l = tl & 0x7FFF, t = (tl >> 16) & 0x7FFF, r = br & 0x7FFF, b = (br >> 16) & 0x7FFF;
      if (r > l && b > t) {
@@ -8322,7 +8375,7 @@ index 5b856b6..b4af3ec 100644
      }
      g.cmd->setScissors(&scissor, 1);
    }
-@@ -5529,7 +5624,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
+@@ -5529,7 +5625,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
    d.cullMode = culled == 0 ? RenderCullMode::NONE
                 : (culled == 1) != ccw_front ? RenderCullMode::FRONT : RenderCullMode::BACK;
    d.depthBias = r.depth_bias;
@@ -8331,7 +8384,7 @@ index 5b856b6..b4af3ec 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6162,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6163,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
@@ -8364,7 +8417,7 @@ index 5b856b6..b4af3ec 100644
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -6117,7 +6238,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6117,7 +6239,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
               (uint64_t(el.usage) << 8 | el.index | uint64_t(uint8_t(el.exp)) << 16 | uint64_t(el.swizzle) << 24) *
                   0xC2B2AE3D27D4EB4Full;
    layout ^= (uint64_t(lo) << 32 | vcount) * 0x9E3779B97F4A7C15ull;
@@ -8373,7 +8426,7 @@ index 5b856b6..b4af3ec 100644
    uint64_t content = 0;
    const double t_h = prof_ms();
    const bool hashed = !entry || hash_sources_seh(sources.data(), sources.size(), uint32_t(lo), vcount, &content);
-@@ -6145,6 +6266,25 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6145,6 +6267,25 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
      ++g.skipped; ++g.skip_reason[4];
      return;
    }
@@ -8399,7 +8452,7 @@ index 5b856b6..b4af3ec 100644
    size_t rect_pos = els.size();  // the position element (for the right-angle corner)
    for (size_t e = 0; e < els.size(); ++e)
      if (els[e].usage == 0 && hfmts[e].kind != HostKind::kRaw && hfmts[e].size >= 8 && rect_pos == els.size()) rect_pos = e;
-@@ -6510,7 +6650,7 @@ void copy_scene_to(RenderTexture* dst) {
+@@ -6510,7 +6651,7 @@ void copy_scene_to(RenderTexture* dst) {
  // the schedule re-anchors after a real hitch).
  void precise_wait_until(double target_ms) {
  #if !defined(_WIN32)
@@ -8408,11 +8461,15 @@ index 5b856b6..b4af3ec 100644
    const double now = now_ms();
    if (target_ms - now > ahead) {
      const double ms = target_ms - now - ahead;
-@@ -6659,7 +6799,11 @@ void test_timer() {
+@@ -6658,8 +6799,14 @@ void test_timer() {
+   static uint64_t next = 0;
    static double t_prev = 0;  // game seconds at the last look (the windows are timed in game time)
    const double t_now = double(rex::chrono::Clock::QueryGuestTickCount()) / double(rex::chrono::Clock::guest_tick_frequency());
-   const int32_t start = REXCVAR_GET(gpu_native_test_timer);
+-  const int32_t start = REXCVAR_GET(gpu_native_test_timer);
 -  if (start <= 0 || g_xenos_test_frame < uint64_t(start) || g_xenos_test_frame < next) return;
++  const bool online_o_lan = rex::kernel::xam::netplay::IsHostingSession() ||
++                            rex::kernel::xam::netplay::IsJoinedSession();
++  const int32_t start = online_o_lan ? 0 : REXCVAR_GET(gpu_native_test_timer);
 +  if (start <= 0) {
 +    if (!cands.empty() || phase != 0) { cands.clear(); phase = 0; next = 0; }
 +    return;
@@ -8421,7 +8478,7 @@ index 5b856b6..b4af3ec 100644
    if (phase == 0) {
      for (uint32_t c = 0x82000000u; c < 0x84000000u; c += 0x10000)
        if (readable_seh(c, c + 0xFFFF)) timer_scan_seh(c, 0x10000, cands);
-@@ -8799,8 +8943,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +8946,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -8432,7 +8489,7 @@ index 5b856b6..b4af3ec 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -9106,21 +9250,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9253,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -8461,7 +8518,7 @@ index 5b856b6..b4af3ec 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9224,7 +9368,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9371,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -8470,7 +8527,7 @@ index 5b856b6..b4af3ec 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9525,8 @@ void close_open_query() {
+@@ -9381,6 +9528,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -8479,7 +8536,7 @@ index 5b856b6..b4af3ec 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9552,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9555,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.

@@ -54,6 +54,22 @@ index c2c4fd4..ae8dcff 100644
  
    static inline void InitHostExceptions(u32& csr) noexcept {
      csr &= ~ExceptionMask;  // Clear enable bits to disable exceptions
+diff --git a/include/rex/system/xsocket.h b/include/rex/system/xsocket.h
+index 573db00..fa48a2f 100644
+--- a/include/rex/system/xsocket.h
++++ b/include/rex/system/xsocket.h
+@@ -108,7 +108,11 @@ class XSocket : public XObject {
+   ~XSocket();
+ 
+   uint64_t native_handle() const { return native_handle_; }
++  Type type() const { return type_; }
+   uint16_t bound_port() const { return bound_port_; }
++  bool IsRelaySocket() const;
++  bool RelayHasPending();
++  bool RelayWaitReadable(std::chrono::milliseconds timeout);
+ 
+   X_STATUS Initialize(AddressFamily af, Type type, Protocol proto);
+   X_STATUS Close();
 diff --git a/include/rex/thread/fiber.h b/include/rex/thread/fiber.h
 index 64e70a7..2a32af7 100644
 --- a/include/rex/thread/fiber.h
@@ -685,6 +701,39 @@ index 1645848..111639e 100644
      sink->set_level(spdlog::level::trace);
      sink->set_pattern(config.console_pattern);
      g_console_sink = sink;
+diff --git a/src/core/socket_posix.cpp b/src/core/socket_posix.cpp
+index b4b885a..ed76e3e 100644
+--- a/src/core/socket_posix.cpp
++++ b/src/core/socket_posix.cpp
+@@ -13,6 +13,28 @@ int socket_close(SocketHandle handle) {
+ }
+ 
+ int socket_ioctl(SocketHandle handle, uint32_t cmd, uint8_t* arg) {
++  // Xbox 360 / Winsock passes BSD-style ioctl IDs (FIONBIO, FIONREAD) and
++  // big-endian 32-bit values in guest memory, whereas Linux uses 0x5421/0x541B.
++  constexpr uint32_t kWinFionbio = 0x8004667E;
++  constexpr uint32_t kWinFionread = 0x4004667F;
++  if (cmd == kWinFionbio && arg) {
++    const uint32_t be_val = (uint32_t(arg[0]) << 24) | (uint32_t(arg[1]) << 16) |
++                            (uint32_t(arg[2]) << 8) | uint32_t(arg[3]);
++    int on = be_val ? 1 : 0;
++    return ioctl(static_cast<int>(handle), FIONBIO, &on);
++  }
++  if (cmd == kWinFionread && arg) {
++    int avail = 0;
++    const int rc = ioctl(static_cast<int>(handle), FIONREAD, &avail);
++    if (rc == 0) {
++      const uint32_t u = avail > 0 ? uint32_t(avail) : 0u;
++      arg[0] = uint8_t(u >> 24);
++      arg[1] = uint8_t(u >> 16);
++      arg[2] = uint8_t(u >> 8);
++      arg[3] = uint8_t(u);
++    }
++    return rc;
++  }
+   return ioctl(static_cast<int>(handle), cmd, arg);
+ }
+ 
 diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
 index 06a6ecb..c5825eb 100644
 --- a/src/core/threading_posix.cpp
@@ -875,6 +924,251 @@ index 80c3634..aaa072a 100644
    // Games call this with a NULL state ptr, probably as a query.
    static int call_count = 0;
    if (++call_count <= 5) {
+diff --git a/src/kernel/xam/xam_net.cpp b/src/kernel/xam/xam_net.cpp
+index cac3aeb..897455f 100644
+--- a/src/kernel/xam/xam_net.cpp
++++ b/src/kernel/xam/xam_net.cpp
+@@ -12,8 +12,12 @@
+ // Disable warnings about unused parameters for kernel functions
+ #pragma GCC diagnostic ignored "-Wunused-parameter"
+ 
++#include <algorithm>
++#include <cerrno>
++#include <chrono>
+ #include <mutex>
+ #include <set>
++#include <thread>
+ #include <rex/cvar.h>
+ #include <cstring>
+ 
+@@ -334,7 +338,7 @@ u32 NetDll_WSARecvFrom_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XWSABUF> b
+ #if REX_PLATFORM_WIN32
+     XThread::SetLastError(WSAGetLastError());
+ #else
+-    XThread::SetLastError(0x0);
++    XThread::SetLastError((errno == EWOULDBLOCK || errno == EAGAIN) ? 0x2733u : 0x2736u);
+ #endif
+     return -1;
+   }
+@@ -983,71 +987,182 @@ struct host_set {
+     }
+   }
+ 
++  int MaxNativeFd() const {
++    int max_fd = -1;
++    for (uint32_t i = 0; i < this->count; ++i) {
++      auto socket = this->sockets[i];
++      if (!socket->IsRelaySocket()) {
++        max_fd = std::max(max_fd, int(socket->native_handle()));
++      }
++    }
++    return max_fd;
++  }
++
+   void Store(fd_set* native_set) {
+     FD_ZERO(native_set);
+     for (uint32_t i = 0; i < this->count; ++i) {
+-      FD_SET(this->sockets[i]->native_handle(), native_set);
++      if (!this->sockets[i]->IsRelaySocket()) {
++        FD_SET(this->sockets[i]->native_handle(), native_set);
++      }
+     }
+   }
+ 
+-  void UpdateFrom(fd_set* native_set) {
++  void UpdateFrom(fd_set* native_set, bool check_relay_read, bool check_relay_write) {
+     uint32_t new_count = 0;
+     for (uint32_t i = 0; i < this->count; ++i) {
+       auto socket = this->sockets[i];
+-      if (FD_ISSET(socket->native_handle(), native_set)) {
++      bool ready = false;
++      if (socket->IsRelaySocket()) {
++        if (check_relay_write) ready = true;
++        else if (check_relay_read) ready = socket->RelayHasPending();
++      } else if (FD_ISSET(socket->native_handle(), native_set)) {
++        ready = true;
++      }
++      if (ready) {
+         this->sockets[new_count++] = socket;
+       }
+     }
+     this->count = new_count;
+   }
++
++  bool HasRelaySockets() const {
++    for (uint32_t i = 0; i < this->count; ++i) {
++      if (this->sockets[i]->IsRelaySocket()) return true;
++    }
++    return false;
++  }
++
++  bool HasAnyNativeSockets() const {
++    for (uint32_t i = 0; i < this->count; ++i) {
++      if (!this->sockets[i]->IsRelaySocket()) return true;
++    }
++    return false;
++  }
++
++  bool AnyRelayReady(bool check_read, bool check_write) const {
++    for (uint32_t i = 0; i < this->count; ++i) {
++      auto socket = this->sockets[i];
++      if (!socket->IsRelaySocket()) continue;
++      if (check_write || (check_read && socket->RelayHasPending())) return true;
++    }
++    return false;
++  }
+ };
+ 
+ i32 NetDll_select_entry(i32 caller, i32 nfds, ppc_ptr_t<x_fd_set> readfds,
+                         ppc_ptr_t<x_fd_set> writefds, ppc_ptr_t<x_fd_set> exceptfds,
+                         mapped_void timeout_ptr) {
+   host_set host_readfds = {};
+-  fd_set native_readfds = {};
+-  if (readfds) {
+-    host_readfds.Load(readfds);
+-    host_readfds.Store(&native_readfds);
+-  }
++  if (readfds) host_readfds.Load(readfds);
+   host_set host_writefds = {};
+-  fd_set native_writefds = {};
+-  if (writefds) {
+-    host_writefds.Load(writefds);
+-    host_writefds.Store(&native_writefds);
+-  }
++  if (writefds) host_writefds.Load(writefds);
+   host_set host_exceptfds = {};
+-  fd_set native_exceptfds = {};
+-  if (exceptfds) {
+-    host_exceptfds.Load(exceptfds);
+-    host_exceptfds.Store(&native_exceptfds);
+-  }
+-  timeval* timeout_in = nullptr;
+-  timeval timeout;
++  if (exceptfds) host_exceptfds.Load(exceptfds);
++
++  timeval timeout{0, 0};
++  bool has_timeout = false;
+   if (timeout_ptr) {
+     timeout = {static_cast<int32_t>(timeout_ptr.as_array<int32_t>()[0]),
+                static_cast<int32_t>(timeout_ptr.as_array<int32_t>()[1])};
+     chrono::Clock::ScaleGuestDurationTimeval(reinterpret_cast<int32_t*>(&timeout.tv_sec),
+                                              reinterpret_cast<int32_t*>(&timeout.tv_usec));
+-    timeout_in = &timeout;
++    has_timeout = true;
+   }
+-  int ret = select(nfds, readfds ? &native_readfds : nullptr, writefds ? &native_writefds : nullptr,
+-                   exceptfds ? &native_exceptfds : nullptr, timeout_in);
++
++  const bool has_relay =
++      host_readfds.HasRelaySockets() || host_writefds.HasRelaySockets() ||
++      host_exceptfds.HasRelaySockets();
++  const bool has_native =
++      host_readfds.HasAnyNativeSockets() || host_writefds.HasAnyNativeSockets() ||
++      host_exceptfds.HasAnyNativeSockets();
++
++  fd_set native_readfds = {};
++  fd_set native_writefds = {};
++  fd_set native_exceptfds = {};
++  int ret = 0;
++
++  if (has_relay) {
++    const auto deadline = has_timeout
++        ? std::chrono::steady_clock::now() + std::chrono::seconds(timeout.tv_sec) +
++              std::chrono::microseconds(timeout.tv_usec)
++        : std::chrono::steady_clock::time_point::max();
++    for (;;) {
++      const bool relay_ready =
++          host_readfds.AnyRelayReady(true, false) || host_writefds.AnyRelayReady(false, true);
++      int native_ret = 0;
++      if (has_native) {
++        if (readfds) host_readfds.Store(&native_readfds);
++        if (writefds) host_writefds.Store(&native_writefds);
++        if (exceptfds) host_exceptfds.Store(&native_exceptfds);
++        int max_fd = std::max({readfds ? host_readfds.MaxNativeFd() : -1,
++                               writefds ? host_writefds.MaxNativeFd() : -1,
++                               exceptfds ? host_exceptfds.MaxNativeFd() : -1});
++        int use_nfds = max_fd >= 0 ? max_fd + 1 : 0;
++        timeval zero_tv{0, 0};
++        native_ret = select(use_nfds, readfds ? &native_readfds : nullptr,
++                            writefds ? &native_writefds : nullptr,
++                            exceptfds ? &native_exceptfds : nullptr, &zero_tv);
++      }
++      if (relay_ready || native_ret > 0) {
++        break;
++      }
++      const auto now = std::chrono::steady_clock::now();
++      if (now >= deadline) {
++        break;
++      }
++      auto wait_ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
++      if (wait_ms.count() <= 0) wait_ms = std::chrono::milliseconds(1);
++      if (!has_native && host_readfds.count == 1 && host_readfds.sockets[0]->IsRelaySocket()) {
++        host_readfds.sockets[0]->RelayWaitReadable(
++            has_timeout ? wait_ms : std::chrono::milliseconds(-1));
++      } else {
++        std::this_thread::sleep_for(std::min(wait_ms, std::chrono::milliseconds(2)));
++      }
++    }
++    if (readfds) {
++      host_readfds.UpdateFrom(&native_readfds, true, false);
++      host_readfds.Store(readfds);
++      ret += int(host_readfds.count);
++    }
++    if (writefds) {
++      host_writefds.UpdateFrom(&native_writefds, false, true);
++      host_writefds.Store(writefds);
++      ret += int(host_writefds.count);
++    }
++    if (exceptfds) {
++      host_exceptfds.UpdateFrom(&native_exceptfds, false, false);
++      host_exceptfds.Store(exceptfds);
++      ret += int(host_exceptfds.count);
++    }
++    return ret;
++  }
++
++  if (readfds) host_readfds.Store(&native_readfds);
++  if (writefds) host_writefds.Store(&native_writefds);
++  if (exceptfds) host_exceptfds.Store(&native_exceptfds);
++#if REX_PLATFORM_WIN32
++  int use_nfds = nfds;
++#else
++  int max_fd = std::max({readfds ? host_readfds.MaxNativeFd() : -1,
++                         writefds ? host_writefds.MaxNativeFd() : -1,
++                         exceptfds ? host_exceptfds.MaxNativeFd() : -1});
++  int use_nfds = max_fd >= 0 ? std::max(nfds, max_fd + 1) : 0;
++#endif
++  ret = select(use_nfds, readfds ? &native_readfds : nullptr, writefds ? &native_writefds : nullptr,
++               exceptfds ? &native_exceptfds : nullptr, has_timeout ? &timeout : nullptr);
+   if (readfds) {
+-    host_readfds.UpdateFrom(&native_readfds);
++    host_readfds.UpdateFrom(&native_readfds, false, false);
+     host_readfds.Store(readfds);
+   }
+   if (writefds) {
+-    host_writefds.UpdateFrom(&native_writefds);
++    host_writefds.UpdateFrom(&native_writefds, false, false);
+     host_writefds.Store(writefds);
+   }
+   if (exceptfds) {
+-    host_exceptfds.UpdateFrom(&native_exceptfds);
++    host_exceptfds.UpdateFrom(&native_exceptfds, false, false);
+     host_exceptfds.Store(exceptfds);
+   }
+ 
+-  // TODO(gibbed): modify ret to be what's actually copied to the guest fd_sets?
+   return ret;
+ }
+ 
+@@ -1095,7 +1210,7 @@ u32 NetDll_recvfrom_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u3
+     uint32_t error_code = WSAGetLastError();
+     XThread::SetLastError(error_code);
+ #else
+-    XThread::SetLastError(0x0);
++    XThread::SetLastError((errno == EWOULDBLOCK || errno == EAGAIN) ? 0x2733u : 0x2736u);
+ #endif
+   }
+ 
 diff --git a/src/kernel/xam/xam_netplay.cpp b/src/kernel/xam/xam_netplay.cpp
 index 4b60fdb..aff032d 100644
 --- a/src/kernel/xam/xam_netplay.cpp
@@ -994,10 +1288,82 @@ index 4b60fdb..aff032d 100644
  }
  
 diff --git a/src/system/xsocket.cpp b/src/system/xsocket.cpp
-index fcc336e..210dc23 100644
+index fcc336e..f5c0584 100644
 --- a/src/system/xsocket.cpp
 +++ b/src/system/xsocket.cpp
-@@ -594,13 +594,36 @@ X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
+@@ -554,17 +554,66 @@ X_STATUS XSocket::SetOption(uint32_t level, uint32_t optname, void* optval_ptr,
+     return X_STATUS_SUCCESS;
+   }
+ 
++  // SO_BROADCAST (Winsock 0xFFFF / 0x0020)
++  if (level == 0xFFFF && optname == 0x0020) {
++    broadcast_socket_ = true;
++  }
++
++#if !REX_PLATFORM_WIN32
++  // Translate Winsock SOL_SOCKET (0xFFFF) and big-endian guest optvals to POSIX.
++  if (level == 0xFFFF) {
++    int posix_opt = -1;
++    bool is_timeval = false;
++    switch (optname) {
++      case 0x0004:
++        posix_opt = SO_REUSEADDR;
++        break;
++      case 0x0008:
++        posix_opt = SO_KEEPALIVE;
++        break;
++      case 0x0020:
++        posix_opt = SO_BROADCAST;
++        break;
++      case 0x1001:
++        posix_opt = SO_SNDBUF;
++        break;
++      case 0x1002:
++        posix_opt = SO_RCVBUF;
++        break;
++      case 0x1005:
++        posix_opt = SO_SNDTIMEO;
++        is_timeval = true;
++        break;
++      case 0x1006:
++        posix_opt = SO_RCVTIMEO;
++        is_timeval = true;
++        break;
++      default:
++        // Unsupported Winsock socket option (e.g. SO_DONTLINGER); treat as no-op.
++        return X_STATUS_SUCCESS;
++    }
++    int host_val = 0;
++    if (optval_ptr && optlen >= 4) {
++      const auto* p = reinterpret_cast<const uint8_t*>(optval_ptr);
++      host_val = int((uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
++                     (uint32_t(p[2]) << 8) | uint32_t(p[3]));
++    }
++    if (is_timeval) {
++      timeval tv{host_val / 1000, (host_val % 1000) * 1000};
++      const int ret = setsockopt(native_handle_, SOL_SOCKET, posix_opt, &tv, sizeof(tv));
++      return ret < 0 ? X_STATUS_UNSUCCESSFUL : X_STATUS_SUCCESS;
++    }
++    const int ret = setsockopt(native_handle_, SOL_SOCKET, posix_opt, &host_val, sizeof(host_val));
++    return ret < 0 ? X_STATUS_UNSUCCESSFUL : X_STATUS_SUCCESS;
++  }
++#endif
++
+   int ret = setsockopt(native_handle_, level, optname, (char*)optval_ptr, optlen);
+   if (ret < 0) {
+     // TODO: WSAGetLastError()
+     return X_STATUS_UNSUCCESSFUL;
+   }
+ 
+-  // SO_BROADCAST
+-  if (level == 0xFFFF && optname == 0x0020) {
+-    broadcast_socket_ = true;
+-  }
+-
+   return X_STATUS_SUCCESS;
+ }
+ 
+@@ -594,13 +643,36 @@ X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
    return X_STATUS_SUCCESS;
  }
  
@@ -1035,7 +1401,7 @@ index fcc336e..210dc23 100644
    if (ret < 0) {
      return X_STATUS_UNSUCCESSFUL;
    }
-@@ -672,7 +695,10 @@ bool XSocket::RebindForNetplay() {
+@@ -672,7 +744,10 @@ bool XSocket::RebindForNetplay() {
    name.sin_addr = requested_addr_;
    name.sin_port = requested_port_;
    ApplyBindRules(&name);
@@ -1047,7 +1413,7 @@ index fcc336e..210dc23 100644
      bound_ = true;
      bound_port_ = name.sin_port;
      REXLOG_INFO("[net] port {} bound again for the online change", uint16_t(name.sin_port));
-@@ -750,7 +776,15 @@ X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
+@@ -750,7 +825,15 @@ X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
      bound_generation_ = NetplayGeneration();
    }
    ApplyBindRules(name);
@@ -1064,7 +1430,7 @@ index fcc336e..210dc23 100644
    if (ret < 0) {
      REXLOG_INFO("[net] bind to port {} failed", name ? uint16_t(name->sin_port) : 0);
      return X_STATUS_UNSUCCESSFUL;
-@@ -960,7 +994,7 @@ int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADD
+@@ -960,7 +1043,7 @@ int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADD
    if (from) {
      from->sin_family = nfrom.sin_family;
      from->sin_addr = ntohl(nfrom.sin_addr.s_addr);  // BE <- BE
@@ -1073,7 +1439,7 @@ index fcc336e..210dc23 100644
      std::memset(from->x_sin_zero, 0, sizeof(from->x_sin_zero));
    }
  
-@@ -1012,7 +1046,7 @@ bool XSocket::PaceDrainAndPick(void* out_packet) {
+@@ -1012,7 +1095,7 @@ bool XSocket::PaceDrainAndPick(void* out_packet) {
      PacedDatagram held;
      held.data.assign(scratch, scratch + got);
      held.src_ina = nfrom.sin_addr.s_addr;
@@ -1082,7 +1448,7 @@ index fcc336e..210dc23 100644
      held.arrived = now;
      peer.queue.push_back(std::move(held));
    }
-@@ -1187,7 +1221,7 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_
+@@ -1187,7 +1270,7 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_
      // values; the native struct wants network order.
      nto.sin_addr.s_addr = htonl(uint32_t(to->sin_addr));
      nto.sin_family = to->sin_family;
@@ -1091,7 +1457,7 @@ index fcc336e..210dc23 100644
    }
  
    int sent;
-@@ -1204,6 +1238,13 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_
+@@ -1204,6 +1287,13 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_
    } else {
      sent = sendto(native_handle_, reinterpret_cast<char*>(wire), wire_len, flags,
                    to ? (sockaddr*)&nto : nullptr, to_len);
@@ -1105,6 +1471,32 @@ index fcc336e..210dc23 100644
      if (sent == int(wire_len)) sent = int(buf_len);  // the game asked to send buf_len
    }
    if (REXCVAR_GET(net_log_packets)) {
+@@ -1255,6 +1345,25 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_
+ 
+ // Gives the socket a port on the relay's virtual LAN (a free one if the title
+ // never bound it) and has the relay thread queue that port's packets here.
++bool XSocket::IsRelaySocket() const {
++  return type_ == SOCK_DGRAM && rex::kernel::xam::netplay::RelayActive();
++}
++
++bool XSocket::RelayHasPending() {
++  std::lock_guard<std::mutex> lock(relay_mutex_);
++  return !relay_queue_.empty();
++}
++
++bool XSocket::RelayWaitReadable(std::chrono::milliseconds timeout) {
++  std::unique_lock<std::mutex> lock(relay_mutex_);
++  if (timeout.count() < 0) {
++    relay_cv_.wait(lock, [this] { return !relay_queue_.empty() || closed_; });
++    return !relay_queue_.empty();
++  }
++  return relay_cv_.wait_for(lock, timeout, [this] { return !relay_queue_.empty() || closed_; }) &&
++         !relay_queue_.empty();
++}
++
+ void XSocket::RelayEnsurePort() {
+   namespace netplay = rex::kernel::xam::netplay;
+   if (relay_listening_) {
 diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
 index a644dd5..3a400fd 100644
 --- a/src/ui/CMakeLists.txt
@@ -1398,3 +1790,9 @@ index 62d758b..05318fb 100644
      set(SDL_X11               ON  CACHE BOOL "" FORCE)
      set(SDL_WAYLAND           ON  CACHE BOOL "" FORCE)
      set(SDL_ALSA              ON  CACHE BOOL "" FORCE)
+diff --git a/thirdparty/FFmpeg b/thirdparty/FFmpeg
+--- a/thirdparty/FFmpeg
++++ b/thirdparty/FFmpeg
+@@ -1 +1 @@
+-Subproject commit 0604b464c7cb4ebc94940cf1f324a3b26b87717c
++Subproject commit 0604b464c7cb4ebc94940cf1f324a3b26b87717c-dirty

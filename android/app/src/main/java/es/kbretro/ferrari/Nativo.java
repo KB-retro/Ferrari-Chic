@@ -19,6 +19,8 @@ final class Nativo {
     static native void ajustar(String clave, String valor);
     /** Decodifica una pista .xma del juego a .wav para reproducirla en el lanzador. */
     static native boolean decodificarXma(String xmaPath, String wavPath);
+    /** True mientras hay una sesión multijugador/online activa (lobby o carrera). */
+    static native boolean enPartidaMultijugador();
 
     interface LogroOyente { void alDesbloquear(int id); }
     static volatile Vibracion vibracion;

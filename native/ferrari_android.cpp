@@ -26,6 +26,7 @@
 #include <rex/cvar.h>
 #include <rex/input/input.h>
 #include <rex/input/input_driver.h>
+#include <rex/kernel/xam/netplay.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 
@@ -56,6 +57,22 @@ std::atomic<uint32_t> g_pulse{0};     // botones que se sueltan solos
 std::atomic<int64_t> g_pulse_until{0};
 std::atomic<uint32_t> g_packet{0};
 std::atomic<bool> g_auto_gas{false};
+std::atomic<double> g_cheat_speed{1.0};
+std::atomic<double> g_applied_speed{1.0};
+
+bool EnPartidaMultijugador() {
+  return rex::kernel::xam::netplay::IsHostingSession() ||
+         rex::kernel::xam::netplay::IsJoinedSession();
+}
+
+void SincronizarVelocidadOnline() {
+  const double target =
+      EnPartidaMultijugador() ? 1.0 : g_cheat_speed.load(std::memory_order_relaxed);
+  if (target != g_applied_speed.load(std::memory_order_relaxed)) {
+    g_applied_speed.store(target, std::memory_order_relaxed);
+    rex::chrono::Clock::set_guest_time_scalar(target);
+  }
+}
 
 JavaVM* g_vm = nullptr;
 jclass g_nativo = nullptr;
@@ -131,9 +148,12 @@ class TouchInput final : public rex::input::InputDriver {
     std::memset(state, 0, sizeof(*state));
     state->packet_number = g_packet.load(std::memory_order_relaxed);
     state->gamepad.buttons = static_cast<uint16_t>(buttons);
+    SincronizarVelocidadOnline();
     const uint32_t brake = g_brake.load(std::memory_order_relaxed);
     uint32_t gas = g_gas.load(std::memory_order_relaxed);
-    if (g_auto_gas.load(std::memory_order_relaxed) && brake < 20) gas = 255;
+    if (!EnPartidaMultijugador() && g_auto_gas.load(std::memory_order_relaxed) && brake < 20) {
+      gas = 255;
+    }
     state->gamepad.left_trigger = static_cast<uint8_t>(brake);
     state->gamepad.right_trigger = static_cast<uint8_t>(gas);
     state->gamepad.thumb_lx = static_cast<int16_t>(g_steer.load(std::memory_order_relaxed));
@@ -244,7 +264,8 @@ JNIEXPORT void JNICALL Java_es_kbretro_ferrari_Nativo_ajustar(JNIEnv* env, jclas
       g_auto_gas.store(std::strcmp(v, "true") == 0, std::memory_order_relaxed);
     } else if (std::strcmp(k, "outrun_cheat_speed") == 0) {
       const double spd = std::clamp(std::atof(v), 0.5, 2.0);
-      rex::chrono::Clock::set_guest_time_scalar(spd);
+      g_cheat_speed.store(spd, std::memory_order_relaxed);
+      SincronizarVelocidadOnline();
     } else {
       rex::cvar::SetFlagByName(k, v);
     }
@@ -262,6 +283,12 @@ JNIEXPORT jboolean JNICALL Java_es_kbretro_ferrari_Nativo_decodificarXma(
   if (x) env->ReleaseStringUTFChars(xma, x);
   if (w) env->ReleaseStringUTFChars(wav, w);
   return rc == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_es_kbretro_ferrari_Nativo_enPartidaMultijugador(JNIEnv*, jclass) {
+  const bool activo = rex::kernel::xam::netplay::IsHostingSession() ||
+                      rex::kernel::xam::netplay::IsJoinedSession();
+  return activo ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

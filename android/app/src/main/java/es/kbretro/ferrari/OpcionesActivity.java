@@ -201,7 +201,8 @@ public final class OpcionesActivity extends Activity {
                     public void poner(int v) { Ajustes.prefs(OpcionesActivity.this).edit().putBoolean("truco_gas", v == 1).apply(); }
                 });
                 fila("Velocidad del juego", new String[] { "0.5x (Lento)", "0.75x", "1x (Normal)", "1.25x", "1.5x", "2x (Turbo)" }, pref("truco_vel", 2));
-                nota("Los trucos se pueden activar o desactivar en vivo desde el menú rápido.");
+                nota("Los trucos se desactivan al cerrar el juego y no funcionan en modo online.");
+                restablecer();
                 break;
             default:
                 nota("OutRun Online Arcade · Android Edition\n@Cerebrosolido · KB-retro\n\n"
@@ -291,16 +292,10 @@ public final class OpcionesActivity extends Activity {
                 case 2: e.remove("tactiles").remove("direccion").remove("opacidad").remove("vibracion_tactil"); break;
                 case 3: e.remove("sostenido"); break;
                 case 4:
-                toml("Tiempo infinito", "gpu_native_test_timer", new String[] { "No", "Sí" },
-                        new String[] { "0", "1" });
-                fila("Acelerador automático", new String[] { "No", "Sí" }, new Valor() {
-                    public int leer() { return Ajustes.prefs(OpcionesActivity.this).getBoolean("truco_gas", false) ? 1 : 0; }
-                    public void poner(int v) { Ajustes.prefs(OpcionesActivity.this).edit().putBoolean("truco_gas", v == 1).apply(); }
-                });
-                fila("Velocidad del juego", new String[] { "0.5x (Lento)", "0.75x", "1x (Normal)", "1.25x", "1.5x", "2x (Turbo)" }, pref("truco_vel", 2));
-                nota("Los trucos se pueden activar o desactivar en vivo desde el menú rápido.");
-                break;
-            default: break;
+                    e.remove("truco_gas").remove("truco_vel");
+                    Ajustes.poner(this, "gpu_native_test_timer", "0");
+                    break;
+                default: break;
             }
             e.apply();
             mostrar();
