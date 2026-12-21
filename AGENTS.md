@@ -56,9 +56,11 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   sesión del menú lo relea (si no, un «Aceptar» en ese menú lo pisaría).
 - Preferencias de la app: `PrefsCompartidas` (archivo con cerrojo, releído cuando cambia) en vez de
   SharedPreferences con MODE_MULTI_PROCESS, porque las usan el lanzador y `:juego` a la vez.
-- Mali (RG 477M, Dimensity 8300): las texturas de color nuevas (destinos de resolve y targets) se
-  ponen a cero al crearlas (`zero_new_texture` en native_gpu.cpp): Vulkan las deja indefinidas y Mali
-  enseña basura donde el juego lee antes de escribir.
+- Mali (RG 477M, Dimensity 8300): la memoria de los búferes de lectura de Plume (host-cached) NO es
+  coherente: antes de copiar cada imagen a la CPU se invalida la caché (`invalidate_for_cpu` en
+  native_gpu.cpp, vmaInvalidateAllocation). Sin eso la CPU leía líneas de imágenes viejas (la barra
+  que destellaba arriba a la derecha). Además, las texturas de color nuevas se ponen a cero al
+  crearlas (`zero_new_texture`): Vulkan las deja indefinidas y Mali enseña basura.
 - Relay online (`tools/relay/outrun_relay.py`): límites por IP y de difusiones, datos solo desde la
   dirección registrada con PDRH. `net_relay_server` admite varios servidores separados por comas.
 - Versión: `apk.yml` fija `FERRARI_VERSION_NAME=0.1.<run_number>` (y `_CODE`); el APK sale como
@@ -71,5 +73,7 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
 
 ## Estado (21-12-2026)
 - APK completo (~354 MB con el juego) probado por el usuario en Pixel 11, AYN Odin 2 Portal y
-  Anbernic RG 477M. En la RG 477M (Mali-G615, pantalla 4:3) sale una barra que destella arriba a la
-  derecha con las luces; pendiente de captura/registro (Opciones > Rendimiento > Compartir el registro).
+  Anbernic RG 477M. En la RG 477M (Mali-G615, pantalla 4:3) salía una barra que destellaba arriba a la
+  derecha con las luces: corregido (probablemente) con la invalidación de la memoria de lectura; si
+  sigue, pedir el registro (Opciones > Rendimiento > Compartir el registro: lleva la línea
+  «ORNATIVE readback memory» que dice si esa memoria es coherente).

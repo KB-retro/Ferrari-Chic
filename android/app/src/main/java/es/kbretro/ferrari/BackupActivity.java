@@ -161,24 +161,39 @@ public final class BackupActivity extends Activity {
         while ((n = in.read(b)) > 0) out.write(b, 0, n);
     }
 
+    /** Primero se saca la copia entera a una carpeta aparte; solo si sale bien sustituye a las
+     *  partidas de ahora (un .zip roto a medias ya no deja las partidas a medio borrar). */
     private void importar(Uri uri) throws IOException {
         File base = Ajustes.carpeta(this);
-        String canon = base.getCanonicalPath() + File.separator;
+        File temporal = new File(base, ".restaurando");
+        LanzadorActivity.borrar(temporal);
+        String canon = temporal.getCanonicalPath() + File.separator;
         boolean valida = false;
-        try (InputStream in = getContentResolver().openInputStream(uri); ZipInputStream zip = new ZipInputStream(in)) {
-            ZipEntry e;
-            while ((e = zip.getNextEntry()) != null) {
-                String n = e.getName();
-                if (!n.startsWith("userdata/") && !n.equals("outrun.toml")) continue;
-                if (!valida) { LanzadorActivity.borrar(userdata()); valida = true; }
-                File destino = new File(base, n);
-                if (!destino.getCanonicalPath().startsWith(canon)) throw new IOException("Ruta no válida en la copia");
-                if (e.isDirectory()) { destino.mkdirs(); continue; }
-                destino.getParentFile().mkdirs();
-                try (OutputStream o = new FileOutputStream(destino)) { copiar(zip, o); }
+        try {
+            try (InputStream in = getContentResolver().openInputStream(uri); ZipInputStream zip = new ZipInputStream(in)) {
+                ZipEntry e;
+                while ((e = zip.getNextEntry()) != null) {
+                    String n = e.getName();
+                    if (!n.startsWith("userdata/") && !n.equals("outrun.toml")) continue;
+                    valida = true;
+                    File destino = new File(temporal, n);
+                    if (!destino.getCanonicalPath().startsWith(canon)) throw new IOException("Ruta no válida en la copia");
+                    if (e.isDirectory()) { destino.mkdirs(); continue; }
+                    destino.getParentFile().mkdirs();
+                    try (OutputStream o = new FileOutputStream(destino)) { copiar(zip, o); }
+                }
             }
+            if (!valida) throw new IOException("El .zip no es una copia de OutRun");
+            File nuevas = new File(temporal, "userdata");
+            if (nuevas.isDirectory()) {
+                LanzadorActivity.borrar(userdata());
+                if (!nuevas.renameTo(userdata())) throw new IOException("no se pudieron colocar las partidas");
+            }
+            File toml = new File(temporal, "outrun.toml");
+            if (toml.isFile() && !toml.renameTo(Ajustes.toml(this))) throw new IOException("no se pudo colocar outrun.toml");
+        } finally {
+            LanzadorActivity.borrar(temporal);
         }
-        if (!valida) throw new IOException("El .zip no es una copia de OutRun");
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
