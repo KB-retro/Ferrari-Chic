@@ -374,7 +374,17 @@ public final class JuegoActivity extends SDLActivity {
         }
     }
 
+    @Override public void finish() {
+        if (salidaVoluntaria || android.os.SystemClock.uptimeMillis() - iniciadoEn >= 5000) {
+            Errores.terminar(this);
+        }
+        super.finish();
+    }
+
     @Override protected void onPause() {
+        if (isFinishing() && (salidaVoluntaria || android.os.SystemClock.uptimeMillis() - iniciadoEn >= 5000)) {
+            Errores.terminar(this);
+        }
         if (enOnlineActivo()) salioEnOnline = true;
         pausarJuego(true);
         if (tactiles != null) tactiles.pausar();

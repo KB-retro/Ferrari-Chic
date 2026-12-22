@@ -179,9 +179,7 @@ public final class OpcionesActivity extends Activity {
                         new String[] { "false", "true" });
                 toml("HUD", "outrun_hud", new String[] { "Original", "Nítido", "HD", "Sin HUD" },
                         new String[] { "0", "1", "2", "3" });
-                nota("Perfil detectado: " + Ajustes.nombrePerfilDetectado() + ".\n"
-                        + "Renderizador: Plume (el nativo del port de PC). La primera carrera traduce los shaders "
-                        + "y puede dar tirones; luego quedan guardados.");
+                nota("Perfil detectado: " + Ajustes.nombrePerfilDetectado() + ".");
                 restablecer();
                 break;
             case 2:
@@ -192,7 +190,6 @@ public final class OpcionesActivity extends Activity {
                     public void poner(int v) { Ajustes.prefs(c).edit().putInt("opacidad", 30 + v * 15).apply(); }
                 });
                 fila("Vibración al tocar", new String[] { "No", "Suave", "Media", "Fuerte" }, pref("vibracion_tactil", 1));
-                nota("Teclado físico: W acelera, S frena, A/D giran, Intro = Start, Espacio = Ⓐ.");
                 restablecer();
                 break;
             case 3:
@@ -202,7 +199,7 @@ public final class OpcionesActivity extends Activity {
                 });
                 nota("Evita bajones por calor en sesiones largas, a cambio de algo menos de potencia máxima.");
                 accion("Compartir el registro de la última partida", () -> Errores.compartirUltimaPartida(this));
-                nota("Si ves algo raro en la imagen, juega hasta que salga, vuelve aquí y compártelo: lleva "
+                nota("Comparte el registro con el desarrollador después de tener algún error: lleva "
                         + "el registro del juego y el del sistema, sin nada de tus partidas.");
                 restablecer();
                 break;

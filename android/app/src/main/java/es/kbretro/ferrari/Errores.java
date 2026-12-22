@@ -69,11 +69,38 @@ final class Errores {
         }
     }
 
+    private static boolean cierreLimpio(Context c, long cuando) {
+        try {
+            File dir = new File(Ajustes.carpeta(c), "logs");
+            File[] lista = dir.listFiles((d, n) -> n.startsWith("outrun_") && n.endsWith(".log"));
+            if (lista == null || lista.length == 0) return false;
+            File ultimo = null;
+            for (File f : lista) {
+                if (ultimo == null || f.lastModified() > ultimo.lastModified()) ultimo = f;
+            }
+            if (ultimo == null || ultimo.lastModified() + 5000L < cuando) return false;
+            long len = ultimo.length();
+            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(ultimo, "r")) {
+                long inicio = Math.max(0L, len - 8192L);
+                raf.seek(inicio);
+                byte[] buf = new byte[(int) (len - inicio)];
+                raf.readFully(buf);
+                String cola = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+                return cola.contains("Title terminated")
+                    || cola.contains("Window closing, shutting down")
+                    || cola.contains("Exit Game: confirmed");
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     static void avisar(Activity a) {
         File m = marca(a);
         if (!m.isFile()) return;
         long cuando = m.lastModified();
         m.delete();
+        if (cierreLimpio(a, cuando)) return;
         final File informe = new File(new File(a.getCacheDir(), "registros"), "OutRun-informe-"
                 + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".txt");
         String resumen;
