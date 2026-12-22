@@ -8032,7 +8032,7 @@ index e53d052..a350ded 100644
  void SavePreferences(const std::filesystem::path& path, const Preferences& preferences);
  }
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..51e0df0 100644
+index 5b856b6..35f035e 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -68,6 +68,7 @@
@@ -8086,7 +8086,19 @@ index 5b856b6..51e0df0 100644
  REXCVAR_DEFINE_BOOL(gpu_native_skip_resolves, false, "GPU",
                      "Native renderer test: ignore resolves (wrong picture; for timing only)");
  REXCVAR_DEFINE_INT32(gpu_native_profile_frame, 0, "GPU",
-@@ -474,7 +494,9 @@ bool pipeline_ok(const RenderPipeline* p) {
+@@ -440,6 +460,11 @@ constexpr uint32_t kDevVtxCntl = 10688;     // PA_SU_VTX_CNTL (0x2302): bit 0 =
+ inline uint32_t stage_number() { return 0; }
+ 
+ constexpr uint32_t kTextureSlots = 4096;  // a race into stage 2 held ~1000 textures before eviction
++// A freed texture slot rests this many frames before it is reused while never-used slots remain, and
++// with fewer than kSlotsLow slots left textures not drawn for a few seconds are released early
++// (present_frame).
++constexpr uint64_t kSlotRest = 8;
++constexpr uint64_t kSlotsLow = 512;
+ // Sampler descriptors (set 3); 0 = the default sampler. 64 ran out by Casino Town (a run's 4th stage):
+ // later fetch states fell back to the default (clamped) sampler, so the sky dome showed its edge texels as
+ // stripes in some frames. Plume's shader-visible sampler heap holds 1024.
+@@ -474,7 +499,9 @@ bool pipeline_ok(const RenderPipeline* p) {
    return static_cast<const VulkanGraphicsPipeline*>(p)->vk != VK_NULL_HANDLE;
  #endif
  }
@@ -8097,7 +8109,33 @@ index 5b856b6..51e0df0 100644
  // gpu_native_hide_left_edge: guest pixel columns at x = 0 the menus draw red.
  constexpr uint32_t kHiddenEdgeColumns = 2;
  constexpr RenderFormat kSceneFormat = RenderFormat::B8G8R8A8_UNORM;
-@@ -702,8 +724,19 @@ struct Native {
+@@ -625,11 +652,23 @@ struct Native {
+                          // wait blocks on an event: never wait without one, or twice)
+   struct Retired { uint64_t frame; BufferPool* pool; GpuAlloc alloc; };
+   std::vector<Retired> retired;  // returned to their pool 2 frames later
+-  struct RetiredTexture { uint64_t frame; std::unique_ptr<RenderTexture> texture; uint32_t slot; };
++  // (view: the view its slot held, a cube map's; view_slots / views: a colour resolve's swizzled views
++  // and their slots. Declared after the texture, the views are destroyed before it.)
++  struct RetiredTexture {
++    uint64_t frame;
++    std::unique_ptr<RenderTexture> texture;
++    uint32_t slot;
++    std::unique_ptr<RenderTextureView> view = nullptr;
++    std::vector<uint32_t> view_slots = {};
++    std::vector<std::unique_ptr<RenderTextureView>> views = {};
++  };
+   std::vector<RetiredTexture> retired_textures;  // re-uploaded dynamic textures: freed kFrames frames later
+   struct RetiredSet { uint64_t frame; std::unique_ptr<RenderDescriptorSet> set; };
+   std::vector<RetiredSet> retired_sets;  // depth resolve sets remade for another source: likewise
+-  std::vector<uint32_t> free_slots;
++  // Texture slots given back (by textures freed kFrames frames after they were last used), oldest first,
++  // with the frame each was given back: alloc_texture_slot takes the oldest.
++  struct FreeSlot { uint32_t slot; uint64_t frame; };
++  std::deque<FreeSlot> free_slots;
+   BufferPool vertex_pool, index_pool;
+   std::unique_ptr<RenderCommandSemaphore> acquire;
+   std::vector<std::unique_ptr<RenderCommandSemaphore>> release;
+@@ -702,8 +741,19 @@ struct Native {
    uint32_t gamma_ramp_version = 0;
  
    std::unique_ptr<RenderPipelineLayout> layout;
@@ -8119,7 +8157,16 @@ index 5b856b6..51e0df0 100644
    std::unique_ptr<RenderSampler> default_sampler;
    std::unique_ptr<RenderTexture> white;
    // 1x1 white cube map: what TextureCube descriptor indices point at when the
-@@ -1304,6 +1337,7 @@ struct PresentQueue {
+@@ -883,6 +933,8 @@ struct Native {
+   std::unordered_map<uint64_t, IndexCacheEntry> index_cache;
+   uint32_t vcache_hits = 0, vcache_misses = 0, last_vcache_hits = 0, last_vcache_misses = 0;
+   uint32_t next_slot = 1;
++  uint32_t slots_short = 0;  // texture slots asked for with none free (since the last pools line)
++  uint32_t textures_made = 0;  // host textures made from guest ones (likewise): many a minute = one made again and again
+ 
+   bool failed = false;
+   bool recording = false;
+@@ -1304,6 +1356,7 @@ struct PresentQueue {
  } g_pq;
  void present_to_presenter(uint32_t k);
  bool vk_copy(uint32_t k);
@@ -8127,7 +8174,7 @@ index 5b856b6..51e0df0 100644
  void vk_present_slot(uint32_t k, uint32_t slot);
  VkFence g_vk_wait[Native::Out::kOutMax] = {};  // Vulkan: the picture in readback k is done once this signals
  // g_vk_async: a fence of the present thread's, signalled once the work submitted on the queue so far is done
-@@ -1409,9 +1443,10 @@ void present_thread_main() {
+@@ -1409,9 +1462,10 @@ void present_thread_main() {
        double stage_wait = 0;
        if (g_vk_async) {
          Native::Out& o = g.out;
@@ -8140,13 +8187,14 @@ index 5b856b6..51e0df0 100644
            outrun::native_vk::Unreserve(vk_slot);
            vk_slot = UINT32_MAX;
          }
-@@ -1738,6 +1773,52 @@ void harvest_queries(uint32_t s);
+@@ -1738,6 +1792,53 @@ void harvest_queries(uint32_t s);
  void begin_vulkan_query();
  void reset_vulkan_queries();
  
 +void bind_texture_slot(uint32_t slot, const RenderTexture* tex, RenderTextureLayout layout,
 +                       const RenderTextureView* view = nullptr) {
-+  if (slot >= kTextureSlots) return;
++  // (Slot 0 holds the white texture, set once at start: never another, see alloc_texture_slot.)
++  if (slot == 0 || slot >= kTextureSlots) return;
 +  g.tex_bindings[slot] = {tex, layout, view};
 +  if (g.textures[g.slot]) {
 +    g.textures[g.slot]->setTexture(slot, tex, layout, view);
@@ -8193,7 +8241,7 @@ index 5b856b6..51e0df0 100644
  // Makes room for `size` more bytes of upload data, submitting the frame so far
  // and waiting for it if the ring is too full. Only call it where no command
  // state for the current draw has been recorded yet (the start of a draw, or a
-@@ -2396,6 +2477,7 @@ void write_resolve_dumps() {
+@@ -2396,6 +2497,7 @@ void write_resolve_dumps() {
    const std::wstring dir = exe_dir() + L"\\native_dumps";
    CreateDirectoryW(dir.c_str(), nullptr);
    for (ResolveDump& d : g_resolve_dumps) {
@@ -8201,7 +8249,7 @@ index 5b856b6..51e0df0 100644
      const auto* p = static_cast<const uint8_t*>(d.buffer->map());
      wchar_t name[96];
      swprintf(name, 96, L"\\%llu-%08X-%ux%u.bgra", static_cast<unsigned long long>(g.frames), d.dest, d.w, d.h);
-@@ -2412,11 +2494,31 @@ void write_resolve_dumps() {
+@@ -2412,11 +2514,31 @@ void write_resolve_dumps() {
  // buffer, with the gamma ramp and colour settings (vk_stage), then to the
  // presenter (vk_present; from the present thread with Frame Rate above 60).
  outrun::native_vk::OutputSettings g_vk_settings[Native::Out::kOutMax];
@@ -8234,7 +8282,7 @@ index 5b856b6..51e0df0 100644
    std::memcpy(dst, o.readback_ptr[k], size_t(g_scene_w) * g_scene_h * 4);
    return true;
  }
-@@ -2467,7 +2569,7 @@ bool record_vk_readback(RenderCommandList* l, RenderTexture* src, uint32_t k) {
+@@ -2467,7 +2589,7 @@ bool record_vk_readback(RenderCommandList* l, RenderTexture* src, uint32_t k) {
    // With gpu_native_hide_left_edge, columns [s, 2s) also go to [0, s)
    // (s = the hidden columns at this render scale): two regions that write
    // different bytes.
@@ -8243,7 +8291,7 @@ index 5b856b6..51e0df0 100644
    VkBufferImageCopy regions[2]{};
    for (VkBufferImageCopy& r : regions) {
      r.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-@@ -2567,6 +2669,12 @@ bool ensure_device() {
+@@ -2567,6 +2689,35 @@ bool ensure_device() {
        kDepthFormat = RenderFormat::D32_FLOAT_S8_UINT;
        REXKRNL_INFO("ORNATIVE no D24S8 depth target on this Vulkan device: D32_FLOAT_S8 instead");
      }
@@ -8253,10 +8301,33 @@ index 5b856b6..51e0df0 100644
 +      rex::cvar::SetFlagByName("gpu_native_bc_textures", "false");
 +      REXKRNL_INFO("ORNATIVE no textureCompressionBC on this Vulkan device: decoding DXT textures to RGBA");
 +    }
++    // The driver's limits for the bindless sets (the texture set is bound as sets 0-2: three times
++    // kTextureSlots sampled images a stage), for the log.
++    {
++      const auto* vdev = static_cast<VulkanDevice*>(g.device.get());
++      VkPhysicalDeviceDescriptorIndexingProperties di{};
++      di.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
++      VkPhysicalDeviceProperties2 p2{};
++      p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
++      p2.pNext = &di;
++      if (vdev->physicalDeviceProperties.apiVersion >= VK_API_VERSION_1_2) {
++        vkGetPhysicalDeviceProperties2(vdev->physicalDevice, &p2);
++        REXKRNL_INFO("ORNATIVE Vulkan {}.{}.{}, driver {:08X}: update-after-bind sampled images {} a stage, {} a set; "
++                     "samplers {} a stage, {} a set; {} resources a stage, {} descriptors in all pools "
++                     "(used: {} texture slots in sets 0-2, {} samplers)",
++                     VK_API_VERSION_MAJOR(vdev->physicalDeviceProperties.apiVersion),
++                     VK_API_VERSION_MINOR(vdev->physicalDeviceProperties.apiVersion),
++                     VK_API_VERSION_PATCH(vdev->physicalDeviceProperties.apiVersion),
++                     vdev->physicalDeviceProperties.driverVersion, di.maxPerStageDescriptorUpdateAfterBindSampledImages,
++                     di.maxDescriptorSetUpdateAfterBindSampledImages, di.maxPerStageDescriptorUpdateAfterBindSamplers,
++                     di.maxDescriptorSetUpdateAfterBindSamplers, di.maxPerStageUpdateAfterBindResources,
++                     di.maxUpdateAfterBindDescriptorsInAllPools, kTextureSlots, kSamplerSlots);
++      }
++    }
    } else {
  #if !OUTRUN_D3D12
      return fail("the SDK presenter is not Vulkan");
-@@ -2599,6 +2707,8 @@ bool ensure_device() {
+@@ -2599,6 +2750,8 @@ bool ensure_device() {
                   : REXCVAR_GET(gpu_native_vk_deferred_present) ? "deferred present at Swap (game thread)"
                                                                : "waited for, copied and presented at Swap (game thread)");
    g_scene_scale = uint32_t(std::clamp(outrun::ActiveRenderScale(), 1, 3));
@@ -8265,7 +8336,7 @@ index 5b856b6..51e0df0 100644
    {
      // The game's own frame size, not the video mode's. 0x820EC590 asks XGetVideoMode and
      // looks the display size up in its mode table at 0x82596CA0 (19 entries of 264 bytes:
-@@ -2616,10 +2726,10 @@ bool ensure_device() {
+@@ -2616,10 +2769,10 @@ bool ensure_device() {
      }
      // The table holds 640x480, 640x576, 720x480, 1024x768 and 1280x720 only, so any
      // other video mode (1920x1080, 2560x1440, 3840x2160...) draws 1280x720.
@@ -8280,7 +8351,7 @@ index 5b856b6..51e0df0 100644
    }
    if (!setup_presenter_output()) {
      g.out = {};
-@@ -2643,7 +2753,7 @@ bool ensure_device() {
+@@ -2643,7 +2796,7 @@ bool ensure_device() {
    tb.begin();
    tb.addTexture(0, kTextureSlots);
    tb.end(true, kTextureSlots);
@@ -8289,7 +8360,7 @@ index 5b856b6..51e0df0 100644
    lb.addDescriptorSet(tb);
    lb.addDescriptorSet(tb);
    lb.addDescriptorSet(tb);
-@@ -2651,7 +2761,7 @@ bool ensure_device() {
+@@ -2651,7 +2804,7 @@ bool ensure_device() {
    sb.begin();
    sb.addSampler(0, kSamplerSlots);
    sb.end(true, kSamplerSlots);
@@ -8298,7 +8369,7 @@ index 5b856b6..51e0df0 100644
    lb.addDescriptorSet(sb);
    if (g_vulkan) {
      // XenosRecomp's Vulkan shaders read their constants through three buffer
-@@ -2671,7 +2781,10 @@ bool ensure_device() {
+@@ -2671,7 +2824,10 @@ bool ensure_device() {
    sd.mipmapMode = RenderMipmapMode::LINEAR;
    sd.addressU = sd.addressV = sd.addressW = RenderTextureAddressMode::CLAMP;
    g.default_sampler = g.device->createSampler(sd);
@@ -8310,7 +8381,7 @@ index 5b856b6..51e0df0 100644
  
    // GPU time per frame (Direct3D 12 only: Vulkan timestamps would need resetting before each use).
    if (!g_vulkan) g.timestamps = g.device->createQueryPool(3 * kFrames);  // per slot: start, end; then constants-copy starts
-@@ -2712,7 +2825,10 @@ bool ensure_device() {
+@@ -2712,7 +2868,10 @@ bool ensure_device() {
      g.queue->waitForCommandFence(g.fence);
      g.upload_used = 0;
    }
@@ -8322,7 +8393,7 @@ index 5b856b6..51e0df0 100644
    {
      g.white_cube = g.device->createTexture(RenderTextureDesc::Texture(RenderTextureDimension::TEXTURE_2D, 1, 1, 1, 1, 6,
                                                                        RenderFormat::R8G8B8A8_UNORM, RenderTextureFlag::CUBE));
-@@ -2735,7 +2851,7 @@ bool ensure_device() {
+@@ -2735,7 +2894,7 @@ bool ensure_device() {
      g.queue->waitForCommandFence(g.fence);
      g.upload_used = 0;
      g.white_cube_slot = alloc_texture_slot();
@@ -8331,7 +8402,7 @@ index 5b856b6..51e0df0 100644
    }
  
    REXKRNL_INFO("ORNATIVE {} device up, frames go to the SDK presenter", g_vulkan ? "Vulkan" : "D3D12");
-@@ -2755,6 +2871,24 @@ RenderSampleCounts pick_msaa() {
+@@ -2755,6 +2914,24 @@ RenderSampleCounts pick_msaa() {
    return RenderSampleCount::COUNT_1;
  }
  
@@ -8356,7 +8427,7 @@ index 5b856b6..51e0df0 100644
  // The colour target of a guest colour surface (made when first needed).
  Native::ColorTarget& color_target(uint32_t rt) {
    Native::ColorTarget& t = g.color_targets[rt];
-@@ -2762,6 +2896,7 @@ Native::ColorTarget& color_target(uint32_t rt) {
+@@ -2762,6 +2939,7 @@ Native::ColorTarget& color_target(uint32_t rt) {
      t.color = g.device->createTexture(RenderTextureDesc::ColorTarget(g_scene_w, g_scene_h, kSceneFormat));
      const RenderTexture* c = t.color.get();
      t.fb = g.device->createFramebuffer(RenderFramebufferDesc(&c, 1));
@@ -8364,7 +8435,7 @@ index 5b856b6..51e0df0 100644
    }
    return t;
  }
-@@ -2779,8 +2914,8 @@ void set_size_for(uint32_t rt, uint32_t depth, uint32_t& w, uint32_t& h) {
+@@ -2779,8 +2957,8 @@ void set_size_for(uint32_t rt, uint32_t depth, uint32_t& w, uint32_t& h) {
    const uint32_t d = g32(depth + 36);
    const uint32_t sw = ((d >> 18) & 0x3FFF) + 1, sh = ((d >> 3) & 0x7FFF) + 1;
    if (sw > 4096 || sh > 4096) return;
@@ -8375,7 +8446,7 @@ index 5b856b6..51e0df0 100644
  }
  
  // A colour and depth target set of this size and sample count, made the bound
-@@ -2794,6 +2929,7 @@ void create_scene_targets(const RenderMultisampling& msaa, uint32_t rt, uint32_t
+@@ -2794,6 +2972,7 @@ void create_scene_targets(const RenderMultisampling& msaa, uint32_t rt, uint32_t
    } else {
      g.scene = g.device->createTexture(RenderTextureDesc::ColorTarget(w, h, kSceneFormat, msaa));
      g.scene_color = g.scene.get();
@@ -8383,7 +8454,7 @@ index 5b856b6..51e0df0 100644
    }
    g.scene_tw = w;
    g.scene_th = h;
-@@ -3638,7 +3774,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
+@@ -3638,7 +3817,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
  // Linux: the key's name in a bold face from the system fonts, with stb_truetype
  // (as GDI's DrawText does on Windows: em height, centred, grey anti-aliasing).
  std::vector<uint8_t> load_key_font() {
@@ -8393,7 +8464,7 @@ index 5b856b6..51e0df0 100644
                             "/usr/share/fonts/TTF/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                             "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-@@ -4169,7 +4306,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+@@ -4169,7 +4349,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
          }
        hard[size_t(y) * w + x] = ok;
      }
@@ -8402,7 +8473,7 @@ index 5b856b6..51e0df0 100644
    std::vector<uint8_t> out(size_t(W) * H * 4);
    for (size_t i = 0; i < size_t(W) * H; ++i) {
      float a = std::clamp(big[i * 4 + 3], 0.0f, 1.0f);
-@@ -4237,6 +4374,17 @@ struct Made {
+@@ -4237,6 +4417,17 @@ struct Made {
  std::mutex g_cache_mutex;
  std::unordered_map<uint64_t, std::shared_ptr<const Made>> g_cache;
  std::unordered_set<uint64_t> g_building;
@@ -8420,7 +8491,7 @@ index 5b856b6..51e0df0 100644
  
  uint64_t cache_key(uint64_t hash, int mode) { return hash ^ (uint64_t(mode) << 60); }
  
-@@ -4246,14 +4394,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
+@@ -4246,14 +4437,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
    return it != g_cache.end() ? it->second : nullptr;
  }
  
@@ -8438,7 +8509,7 @@ index 5b856b6..51e0df0 100644
          if (!(r.flags & kRace)) continue;
          for (uint32_t y = r.y; y < std::min(r.y + r.h, h); ++y)
            for (uint32_t x = r.x; x < std::min(r.x + r.w, w); ++x) std::memset(&base[(size_t(y) * w + x) * 4], 0, 4);
-@@ -4261,40 +4409,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4261,40 +4452,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
        made->rgba = std::move(base);
        made->w = w;
        made->h = h;
@@ -8553,7 +8624,7 @@ index 5b856b6..51e0df0 100644
            const uint32_t x0 = std::min(r.x * k, made->w), y0 = std::min(r.y * k, made->h);
            const uint32_t x1 = std::min((r.x + r.w) * k, made->w), y1 = std::min((r.y + r.h) * k, made->h);
            // Brightness (over black), blurred by 0.3 texel so the 18 x 21 texel
-@@ -4340,14 +4531,15 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4340,14 +4574,15 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
          }
        }
      }
@@ -8573,7 +8644,7 @@ index 5b856b6..51e0df0 100644
  }
  
  // Prepares a HUD texture for the current mode; false for other textures.
-@@ -4356,12 +4548,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4356,12 +4591,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
    pending = false;
    if (((f[5] >> 9) & 3) == 3) return false;
    const Texture* e = find(content);
@@ -8592,7 +8663,7 @@ index 5b856b6..51e0df0 100644
          while (std::max(made->w, made->h) >> levels) ++levels;
        fill_rgba_levels(p, made->rgba, made->w, made->h, levels);
        p.hud_mode = int8_t(m);
-@@ -4369,10 +4563,10 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4369,10 +4606,10 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
      }
      pending = true;
      std::lock_guard<std::mutex> lock(g_cache_mutex);
@@ -8605,7 +8676,54 @@ index 5b856b6..51e0df0 100644
      }
    }
    prepare_texture(f, addr, tex, p);
-@@ -4443,7 +4637,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
+@@ -4391,20 +4628,30 @@ void prepare_texture_hud(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_
+ // Game thread, at the start of a draw (may flush the upload ring): creates the
+ // host texture and records the copies of its levels.
+ // Descriptor slots: a slot freed by a re-uploaded or evicted texture is reused
+-// only once no frame in flight can still read it. Out of slots, a texture gets
+-// slot 0 (white): the time-over title came out as a white box late in a
+-// session before textures unused for a while were evicted (begin_frame).
++// only once no frame in flight can still read it, the longest free first (and
++// not within kSlotRest frames while never-used ones remain). Out of slots, a
++// texture gets none (0: it draws white, as the time-over title once did late in
++// a session) and takes its own once one is free (texture_slot, resolved_slot);
++// with few left, textures not drawn for a few seconds are released early
++// (present_frame). Slot 0 always holds the white texture: out of slots, each
++// new texture used to be written into it, so all of them, and every draw
++// meant to be white, drew whichever was written last - the race HUD's dial and
++// labels flickered as other textures, a resolve's blurred copy of the road, or
++// a new cleared texture (nothing), more with the HD HUD, whose textures are
++// made again when ready (Odin 3, Snapdragon 8 Elite, December 2026).
+ uint32_t alloc_texture_slot() {
+-  if (!g.free_slots.empty()) {
+-    const uint32_t slot = g.free_slots.back();
+-    g.free_slots.pop_back();
++  const bool fresh_left = g.next_slot < kTextureSlots;
++  if (!g.free_slots.empty() && (!fresh_left || g.free_slots.front().frame + kSlotRest <= g.frames)) {
++    const uint32_t slot = g.free_slots.front().slot;
++    g.free_slots.pop_front();
+     return slot;
+   }
+-  if (g.next_slot < kTextureSlots) return g.next_slot++;
++  if (fresh_left) return g.next_slot++;
++  ++g.slots_short;
+   static bool logged = false;
+   if (!logged) {
+     logged = true;
+-    REXKRNL_WARN("ORNATIVE texture slots used up ({}): new textures draw white", kTextureSlots);
++    REXKRNL_WARN("ORNATIVE texture slots used up ({}): new textures draw white until a slot is free", kTextureSlots);
+   }
+   return 0;
+ }
+@@ -4431,6 +4678,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
+     t.view = t.texture->createTextureView(vd);
+   }
+   t.slot = alloc_texture_slot();
++  ++g.textures_made;
+   g.cmd->barriers(RenderBarrierStage::COPY, RenderTextureBarrier(t.texture.get(), RenderTextureLayout::COPY_DEST));
+   for (uint32_t l = 0; l < p.levels.size(); ++l) {
+     const auto& lv = p.levels[l];
+@@ -4443,7 +4691,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
                                                                          lv.row_pitch / p.block_bytes * p.block, off));
    }
    g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(t.texture.get(), RenderTextureLayout::SHADER_READ));
@@ -8614,16 +8732,85 @@ index 5b856b6..51e0df0 100644
    return t.slot;
  }
  
-@@ -4519,7 +4713,7 @@ uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
+@@ -4504,6 +4752,8 @@ void apply_pending_restore();
+ // components follow the constant selectors (0 / 1) of tex's fetch swizzle.
+ // The colour channels keep the host order (the resolve holds the picture).
+ uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
++  if (r.texture && !r.slot && (r.slot = alloc_texture_slot()))  // (made while the slots were used up)
++    bind_texture_slot(r.slot, r.texture.get(), RenderTextureLayout::SHADER_READ, r.view.get());
+   if (!r.texture || r.span != 0 || r.cube || r.is_depth || g.depth_sets.count(tex)) return r.slot;
+   const uint16_t sw = uint16_t((g32(tex + 40) >> 1) & 0xFFF);
+   bool constant = false;
+@@ -4519,14 +4769,22 @@ uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
      }
      v.first = r.texture->createTextureView(vd);
      v.second = alloc_texture_slot();
 -    g.textures->setTexture(v.second, r.texture.get(), RenderTextureLayout::SHADER_READ, v.first.get());
 +    bind_texture_slot(v.second, r.texture.get(), RenderTextureLayout::SHADER_READ, v.first.get());
      REXKRNL_INFO("ORNATIVE resolve {:08X} sampled with swizzle {:03X}: view in slot {}", tex, sw, v.second);
++  } else if (!v.second && (v.second = alloc_texture_slot())) {  // (made while the slots were used up)
++    bind_texture_slot(v.second, r.texture.get(), RenderTextureLayout::SHADER_READ, v.first.get());
    }
    return v.second;
-@@ -4575,10 +4769,10 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+ }
+ 
++// A block-compressed (DXT) texture is never a resolve's copy: resolves stay
++// known for good, and a texture later set up in a resolve destination's object
++// or memory was drawn as that resolve (a copy of the scene). (Fetch dword 1.)
++inline bool fetch_is_dxt(uint32_t fetch1) { return (fetch1 & 0x3F) >= 18 && (fetch1 & 0x3F) <= 20; }
++
+ // The resolve a guest texture samples: its own, or one made over the same memory.
+ const ResolvedTexture* resolved_for(uint32_t tex) {
++  if (fetch_is_dxt(g32(tex + 32))) return nullptr;
+   if (const auto r = g.resolved.find(tex); r != g.resolved.end()) return &r->second;
+   if (const auto rb = g.resolved_base.find(g32(tex + 32) & 0xFFFFF000u); rb != g.resolved_base.end())
+     if (const auto r = g.resolved.find(rb->second); r != g.resolved.end() && r->second.texture) return &r->second;
+@@ -4535,7 +4793,18 @@ const ResolvedTexture* resolved_for(uint32_t tex) {
+ 
+ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+   if (!tex) return 0;
+-  const auto r = g.resolved.find(tex);
++  // (Not a resolve's if block-compressed: fetch_is_dxt.)
++  const uint32_t fetch1 = g32(tex + 32);
++  const bool compressed = fetch_is_dxt(fetch1);
++  if (compressed) {
++    static uint32_t logged = 0;
++    if (logged < 16 && (g.resolved.count(tex) || g.resolved_base.count(fetch1 & 0xFFFFF000u))) {
++      ++logged;
++      REXKRNL_INFO("ORNATIVE texture {:08X} (DXT, memory {:08X}) over a resolve's object or memory: drawn as itself",
++                   tex, fetch1 & 0xFFFFF000u);
++    }
++  }
++  const auto r = compressed ? g.resolved.end() : g.resolved.find(tex);
+   if (r != g.resolved.end()) {
+     if (r->second.depth_pending && may_commit) {
+       r->second.depth_used_frame = g.frames + 1;
+@@ -4545,7 +4814,8 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+   }
+   uint32_t f[6];
+   for (int i = 0; i < 6; ++i) f[i] = g32(tex + 28 + i * 4);
+-  if (const auto rb = g.resolved_base.find(f[1] & 0xFFFFF000u); rb != g.resolved_base.end()) {
++  if (const auto rb = compressed ? g.resolved_base.end() : g.resolved_base.find(f[1] & 0xFFFFF000u);
++      rb != g.resolved_base.end()) {
+     const auto rr = g.resolved.find(rb->second);
+     if (rr != g.resolved.end() && rr->second.texture) {
+       // A depth resolve read through a k_8_8_8_8 texture: its D24S8 words.
+@@ -4562,7 +4832,7 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+   }
+   // The menu atlas, when a controller comes or goes: its icons again.
+   if (t.texture && t.keyboard >= 0 && may_commit && (t.keyboard == 1) == outrun::pointer::controllerConnected.load()) {
+-    g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot});
++    g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot, std::move(t.view)});
+     PreparedTexture p;
+     prepare_texture_hud(f, t.addr, tex, t.content, p);
+     return commit_texture(t, p);
+@@ -4570,24 +4840,27 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+   // A HUD texture, when Settings > HUD changes: made again for the new mode.
+   if (t.texture && t.hud_mode >= 0 && may_commit &&
+       (t.hud_mode != hud::mode() || (t.hud_pending && hud::cached(t.content, t.hud_mode)))) {
+-    g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot});
++    g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot, std::move(t.view)});
+     PreparedTexture p;
      prepare_texture_hud(f, t.addr, tex, t.content, p);
      return commit_texture(t, p);
    }
@@ -8635,8 +8822,21 @@ index 5b856b6..51e0df0 100644
 +    if (t.dynamic && hash_bytes_seh(t.addr, t.span, &h) && h != t.content) {
        // Rewritten by the game: upload again (the old copy and its slot stay
        // until the frames in flight are done with them).
-       g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot});
-@@ -4748,7 +4942,7 @@ uint32_t sampler_slot(uint32_t dev, uint32_t sampler, uint32_t tex) {
+-      g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot});
++      g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot, std::move(t.view)});
+       t.content = h;
+       PreparedTexture p;
+       prepare_texture_hud(f, t.addr, tex, t.content, p);
+       return commit_texture(t, p);
+     }
+   }
++  // Made while the slots were used up (no slot: drawn white): its own once one is free.
++  if (t.texture && t.slot == 0 && may_commit && (t.slot = alloc_texture_slot()))
++    bind_texture_slot(t.slot, t.texture.get(), RenderTextureLayout::SHADER_READ, t.view.get());
+   if (t.texture || t.slot == UINT32_MAX || !may_commit) return t.texture ? t.slot : 0;
+   struct Timer {
+     double t0 = now_ms();
+@@ -4748,7 +5021,7 @@ uint32_t sampler_slot(uint32_t dev, uint32_t sampler, uint32_t tex) {
    sd.borderColor = border == 1 ? RenderBorderColor::OPAQUE_WHITE : RenderBorderColor::TRANSPARENT_BLACK;
    g.sampler_objects.push_back(g.device->createSampler(sd));
    const uint32_t slot = uint32_t(g.sampler_objects.size());  // slot 0 = default
@@ -8645,7 +8845,7 @@ index 5b856b6..51e0df0 100644
    g.sampler_slots[key] = slot;
    return slot;
  }
-@@ -5059,7 +5253,14 @@ void bind_target() {
+@@ -5059,7 +5332,14 @@ void bind_target() {
    g.bound_h = g_scene_h;
  }
  
@@ -8660,7 +8860,24 @@ index 5b856b6..51e0df0 100644
    take_shader_ops();  // (every draw calls this before looking up its shaders)
    if (g.recording) return;
    if (g.frames == 300 || g.frames == 3600) {
-@@ -5176,10 +5377,10 @@ void set_common_state(uint32_t dev) {
+@@ -5111,6 +5391,7 @@ void begin_frame() {
+     for (auto& [dest, r] : g.resolved) {  // full-size depth resolves: made again from the new targets
+       if (!g.depth_sets.count(dest) || !r.texture || r.span != 0) continue;
+       g.retired_textures.push_back({g.frames, std::move(r.texture), r.slot});
++      r.slot = 0;  // (freed with it: native_depth_resolve gives the new texture a slot of its own)
+       r.depth_pending = false;
+       r.depth_src = nullptr;
+     }
+@@ -5139,7 +5420,7 @@ void begin_frame() {
+     size_t n = 0;
+     for (auto& [key, t] : g.textures_by_fetch) {
+       if (!t.texture) continue;
+-      g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot});
++      g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot, std::move(t.view)});
+       ++n;
+     }
+     g.textures_by_fetch.clear();  // (a texture still on the worker is dropped with its job)
+@@ -5176,10 +5457,10 @@ void set_common_state(uint32_t dev) {
    // command list (re-setting them every draw reset all root bindings).
    if (!g.layout_bound) {
      g.cmd->setGraphicsPipelineLayout(g.layout.get());
@@ -8675,7 +8892,7 @@ index 5b856b6..51e0df0 100644
      g.layout_bound = true;
    }
    const uint32_t vp = dev + kDevViewport;
-@@ -5191,7 +5392,7 @@ void set_common_state(uint32_t dev) {
+@@ -5191,7 +5472,7 @@ void set_common_state(uint32_t dev) {
    if (f[2] <= 0 || f[3] <= 0 || (g32(dev + 10572) & 0x3F) == 0) {
      f[0] = f[1] = 0; f[2] = float(kGuestW); f[3] = float(kGuestH); f[4] = 0; f[5] = 1;
    }
@@ -8684,7 +8901,7 @@ index 5b856b6..51e0df0 100644
    // Perfect Dark sets an inverted depth range (MinZ 1, MaxZ 0: reversed depth,
    // cleared to 0 and tested GREATER_EQUAL); GoldenEye's "MaxZ 1 if not above
    // MinZ" flattened all its depth to 1. Kept as given, within [0, 1].
-@@ -5206,8 +5407,9 @@ void set_common_state(uint32_t dev) {
+@@ -5206,8 +5487,9 @@ void set_common_state(uint32_t dev) {
      const uint32_t tl = g32(dev + kDevWindowScissorTL), br = g32(dev + kDevWindowScissorBR);
      const int32_t l = tl & 0x7FFF, t = (tl >> 16) & 0x7FFF, r = br & 0x7FFF, b = (br >> 16) & 0x7FFF;
      if (r > l && b > t) {
@@ -8696,7 +8913,7 @@ index 5b856b6..51e0df0 100644
      }
      g.cmd->setScissors(&scissor, 1);
    }
-@@ -5529,7 +5731,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
+@@ -5529,7 +5811,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
    d.cullMode = culled == 0 ? RenderCullMode::NONE
                 : (culled == 1) != ccw_front ? RenderCullMode::FRONT : RenderCullMode::BACK;
    d.depthBias = r.depth_bias;
@@ -8705,7 +8922,7 @@ index 5b856b6..51e0df0 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6269,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6349,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
@@ -8738,7 +8955,7 @@ index 5b856b6..51e0df0 100644
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -6117,7 +6345,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6117,7 +6425,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
               (uint64_t(el.usage) << 8 | el.index | uint64_t(uint8_t(el.exp)) << 16 | uint64_t(el.swizzle) << 24) *
                   0xC2B2AE3D27D4EB4Full;
    layout ^= (uint64_t(lo) << 32 | vcount) * 0x9E3779B97F4A7C15ull;
@@ -8747,7 +8964,7 @@ index 5b856b6..51e0df0 100644
    uint64_t content = 0;
    const double t_h = prof_ms();
    const bool hashed = !entry || hash_sources_seh(sources.data(), sources.size(), uint32_t(lo), vcount, &content);
-@@ -6145,6 +6373,26 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6145,6 +6453,26 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
      ++g.skipped; ++g.skip_reason[4];
      return;
    }
@@ -8774,7 +8991,7 @@ index 5b856b6..51e0df0 100644
    size_t rect_pos = els.size();  // the position element (for the right-angle corner)
    for (size_t e = 0; e < els.size(); ++e)
      if (els[e].usage == 0 && hfmts[e].kind != HostKind::kRaw && hfmts[e].size >= 8 && rect_pos == els.size()) rect_pos = e;
-@@ -6510,7 +6758,7 @@ void copy_scene_to(RenderTexture* dst) {
+@@ -6510,7 +6838,7 @@ void copy_scene_to(RenderTexture* dst) {
  // the schedule re-anchors after a real hitch).
  void precise_wait_until(double target_ms) {
  #if !defined(_WIN32)
@@ -8783,7 +9000,7 @@ index 5b856b6..51e0df0 100644
    const double now = now_ms();
    if (target_ms - now > ahead) {
      const double ms = target_ms - now - ahead;
-@@ -6658,8 +6906,14 @@ void test_timer() {
+@@ -6658,8 +6986,14 @@ void test_timer() {
    static uint64_t next = 0;
    static double t_prev = 0;  // game seconds at the last look (the windows are timed in game time)
    const double t_now = double(rex::chrono::Clock::QueryGuestTickCount()) / double(rex::chrono::Clock::guest_tick_frequency());
@@ -8800,7 +9017,7 @@ index 5b856b6..51e0df0 100644
    if (phase == 0) {
      for (uint32_t c = 0x82000000u; c < 0x84000000u; c += 0x10000)
        if (readable_seh(c, c + 0xFFFF)) timer_scan_seh(c, 0x10000, cands);
-@@ -8555,6 +8809,7 @@ void present_frame() {
+@@ -8555,6 +8889,7 @@ void present_frame() {
      g_interp.timed[g.slot] = 0;
    }
    if (finished || !g.pending[g.slot]) harvest_queries(g.slot);
@@ -8808,7 +9025,86 @@ index 5b856b6..51e0df0 100644
    g.present_ms[0] = p1 - p0; g.present_ms[1] = p3 - p2; g.present_ms[2] = p4 - p3; g.present_ms[3] = now_ms() - p4;
    g.const_used = 0;
    g.const_dedup.clear();
-@@ -8788,7 +9043,7 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8590,7 +8925,9 @@ void present_frame() {
+   // Buffers dropped two or more frames ago are no longer used by the GPU.
+   std::erase_if(g.retired_textures, [](const auto& r) {
+     if (r.frame + kFrames > g.frames) return false;
+-    if (r.slot) g.free_slots.push_back(r.slot);
++    if (r.slot && r.slot < kTextureSlots) g.free_slots.push_back({r.slot, g.frames});
++    for (const uint32_t s : r.view_slots)
++      if (s && s < kTextureSlots) g.free_slots.push_back({s, g.frames});
+     return true;
+   });
+   std::erase_if(g.retired_sets, [](const auto& r) { return r.frame + kFrames <= g.frames; });
+@@ -8614,20 +8951,35 @@ void present_frame() {
+   // Textures not drawn for 30 s give back their slot and memory (they decode
+   // again if drawn later); ones that could not be prepared are tried again.
+   // Kept for good, a long session (car select, a race into its later stages)
+-  // used up the descriptor slots.
+-  if ((g.frames % 600) == 300 && REXCVAR_GET(gpu_native_query_test) != 43)  // (test 43: kept for good, as before)
+-    for (auto it = g.textures_by_fetch.begin(); it != g.textures_by_fetch.end();) {
+-      ResolvedTexture& t = it->second;
+-      if (t.job) { ++it; continue; }
+-      if (t.texture && t.checked_frame + 1800 < g.frames) {
+-        g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot});
+-        it = g.textures_by_fetch.erase(it);
+-      } else if (!t.texture && t.slot == UINT32_MAX) {
+-        it = g.textures_by_fetch.erase(it);
+-      } else {
+-        ++it;
++  // used up the descriptor slots. With fewer than kSlotsLow slots left, ones
++  // not drawn for 5 s (1 s with a quarter of that) go too, looked at twice a
++  // second: out of slots, new textures draw white.
++  if (REXCVAR_GET(gpu_native_query_test) != 43) {  // (test 43: kept for good, as before)
++    const uint64_t left = g.free_slots.size() + (kTextureSlots - std::min(g.next_slot, kTextureSlots));
++    uint64_t unused = (g.frames % 600) == 300 ? 1800 : 0;
++    if ((g.frames % 30) == 0 && left < kSlotsLow) unused = left < kSlotsLow / 4 ? 60 : 300;
++    uint32_t released = 0;
++    if (unused)
++      for (auto it = g.textures_by_fetch.begin(); it != g.textures_by_fetch.end();) {
++        ResolvedTexture& t = it->second;
++        if (t.job) { ++it; continue; }
++        if (t.texture && t.checked_frame + unused < g.frames) {
++          g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot, std::move(t.view)});
++          it = g.textures_by_fetch.erase(it);
++          ++released;
++        } else if (!t.texture && t.slot == UINT32_MAX) {
++          it = g.textures_by_fetch.erase(it);
++        } else {
++          ++it;
++        }
+       }
++    if (released && unused < 1800) {
++      static uint32_t logged = 0;
++      if (logged++ < 20)
++        REXKRNL_INFO("ORNATIVE texture slots low ({} of {} left): {} textures not drawn for {} s released", left,
++                     kTextureSlots, released, unused / 60);
+     }
++  }
+   g.last_pipe_ms = g.pipe_ms; g.last_tex_ms = g.tex_ms; g.last_pipe_n = g.pipe_n; g.last_tex_n = g.tex_n;
+   g.pipe_ms = g.tex_ms = 0; g.pipe_n = g.tex_n = 0; g.tex_requests = 0;
+   if ((g.frames % kStatsFrames) == kStatsFrames - 1) {
+@@ -8638,13 +8990,15 @@ void present_frame() {
+                          p.bump == UINT64_MAX ? 0.0 : (p.chunk - std::min(p.bump, p.chunk)) / 1048576.0);
+     };
+     REXKRNL_INFO("ORNATIVE pools: vertex {} ({} entries); index {} ({} entries); upload ring peak {:.1f} of {:.0f} MB, "
+-                 "constants peak {:.2f} of {:.0f} MB, {} mid-frame flushes (last minute); texture slots {} of {} ({} free), "
+-                 "{} cached textures; samplers {} of {}",
++                 "constants peak {:.2f} of {:.0f} MB, {} mid-frame flushes (last minute); texture slots {} of {} ({} free, "
++                 "{} asked for with none free), {} cached textures ({} made), {} resolves; samplers {} of {}",
+                  used(g.vertex_pool), g.vertex_cache.size(), used(g.index_pool), g.index_cache.size(),
+                  g.upload_peak / 1048576.0, kSlotUpload / 1048576.0, g.const_peak / 1048576.0, kSlotConsts / 1048576.0,
+-                 g.flushes_600, g.next_slot, kTextureSlots, g.free_slots.size(), g.textures_by_fetch.size(),
+-                 g.sampler_objects.size() + 1, kSamplerSlots);
++                 g.flushes_600, g.next_slot, kTextureSlots, g.free_slots.size(), g.slots_short,
++                 g.textures_by_fetch.size(), g.textures_made, g.resolved.size(), g.sampler_objects.size() + 1,
++                 kSamplerSlots);
+     g.upload_peak = g.const_peak = 0;
++    g.slots_short = g.textures_made = 0;
+     g.flushes_600 = 0;
+     // Video memory this process uses on the adapter (local: VRAM, or the iGPU's
+     // carve-out; non-local: system memory the GPU reads), and the render-target sets.
+@@ -8788,7 +9142,7 @@ void native_depth_resolve(uint32_t dest) {
      g.cmd->copyTextureRegion(RenderTextureCopyLocation::Subresource(r.texture.get(), 0),
                               RenderTextureCopyLocation::PlacedFootprint(g.upload.get(), RenderFormat::R32_FLOAT, 1, 1, 1, 64, off));
      g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(r.texture.get(), RenderTextureLayout::SHADER_READ));
@@ -8817,7 +9113,7 @@ index 5b856b6..51e0df0 100644
      g.bound_fb = nullptr;
      bind_target();
      return;
-@@ -8799,8 +9054,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +9153,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -8828,7 +9124,7 @@ index 5b856b6..51e0df0 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -8853,7 +9108,7 @@ void copy_pending_depth(uint32_t dest, ResolvedTexture& r) {
+@@ -8853,7 +9207,7 @@ void copy_pending_depth(uint32_t dest, ResolvedTexture& r) {
    ++g.depth_copies;
    g.cmd->barriers(RenderBarrierStage::GRAPHICS, {RenderTextureBarrier(r.depth_src, RenderTextureLayout::DEPTH_WRITE),
                                                   RenderTextureBarrier(r.texture.get(), RenderTextureLayout::SHADER_READ)});
@@ -8837,16 +9133,32 @@ index 5b856b6..51e0df0 100644
    g.bound_fb = nullptr;
    bind_target();
  }
-@@ -8926,7 +9181,7 @@ uint32_t depth_words_slot(uint32_t dest, ResolvedTexture& r, bool may_commit) {
-       r.words_slot = alloc_texture_slot();
-       REXKRNL_INFO("ORNATIVE depth resolve {:08X} read as D24S8 words: slot {}", dest, r.words_slot);
-     }
+@@ -8920,16 +9274,18 @@ uint32_t depth_words_slot(uint32_t dest, ResolvedTexture& r, bool may_commit) {
+   if (!ensure_words_pass()) return r.slot;
+   const uint32_t ww = r.span == 0 ? r.w : g_scene_w, wh = r.span == 0 ? r.h : g_scene_h;  // the depth's size
+   if (!r.words || r.words_w != ww || r.words_h != wh) {
+-    if (r.words) g.retired_textures.push_back({g.frames, std::move(r.words), 0});
++    // (A new texture in a new slot: the old one keeps its slot until the frames in flight are done with it.)
++    const bool first = !r.words;
++    if (r.words) g.retired_textures.push_back({g.frames, std::move(r.words), r.words_slot});
+     r.words = g.device->createTexture(RenderTextureDesc::Texture2D(ww, wh, 1, RenderFormat::R8G8B8A8_UNORM, kStorageFlags));
+-    if (!r.words_slot) {
+-      r.words_slot = alloc_texture_slot();
+-      REXKRNL_INFO("ORNATIVE depth resolve {:08X} read as D24S8 words: slot {}", dest, r.words_slot);
+-    }
 -    g.textures->setTexture(r.words_slot, r.words.get(), RenderTextureLayout::SHADER_READ);
++    r.words_slot = alloc_texture_slot();
++    if (first) REXKRNL_INFO("ORNATIVE depth resolve {:08X} read as D24S8 words: slot {}", dest, r.words_slot);
 +    bind_texture_slot(r.words_slot, r.words.get(), RenderTextureLayout::SHADER_READ);
      r.words_w = ww;
      r.words_h = wh;
      r.words_src = nullptr;  // a set for the new texture
-@@ -9106,21 +9361,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
++  } else if (!r.words_slot && (r.words_slot = alloc_texture_slot())) {  // (made while the slots were used up)
++    bind_texture_slot(r.words_slot, r.words.get(), RenderTextureLayout::SHADER_READ);
+   }
+   if (r.words_src == r.texture.get() && r.words_span == r.span && r.words_content == r.content) return r.words_slot;
+   if (r.words_src != r.texture.get()) {  // a new depth texture: a set for it (the old one may be in flight)
+@@ -9106,21 +9462,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -8875,7 +9187,28 @@ index 5b856b6..51e0df0 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9154,11 +9409,12 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9139,9 +9495,18 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+     }
+   } note_written{r};
+   if (r.texture && r.span == 0 && (r.w != dw || r.h != dh || r.cube != cube) && !g.depth_sets.count(dest)) {
+-    g.retired_textures.push_back({g.frames, std::move(r.texture), 0});
++    // Made again at the new size. The old texture keeps its slot, and its swizzled views theirs, until
++    // the frames in flight are done with them; the new one gets a slot of its own. (The slot was pointed
++    // at the new, cleared texture at once: draws recorded before it - this frame's and the frames' in
++    // flight - then sampled that, and the views' slots were never given back.)
++    Native::RetiredTexture old{g.frames, std::move(r.texture), r.slot, std::move(r.view)};
++    for (auto& [sw, v] : r.swizzled) {
++      if (v.second) old.view_slots.push_back(v.second);
++      if (v.first) old.views.push_back(std::move(v.first));
++    }
++    g.retired_textures.push_back(std::move(old));
+     r.swizzled.clear();
+-    r.view.reset();
++    r.slot = 0;
+   }
+   if (!r.texture) {
+     if (cube) {
+@@ -9154,11 +9519,12 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
      } else {
        r.texture = g.device->createTexture(RenderTextureDesc::Texture2D(dw, dh, 1, kSceneFormat));
      }
@@ -8889,7 +9222,7 @@ index 5b856b6..51e0df0 100644
      const uint32_t d1 = g32(dest + 32), d2 = g32(dest + 36);
      if (const uint32_t base = d1 & 0xFFFFF000u) g.resolved_base[base] = dest;
      REXKRNL_INFO("ORNATIVE resolve destination {:08X}: memory {:08X}, {}x{}{}", dest, d1 & 0xFFFFF000u, (d2 & 0x1FFF) + 1,
-@@ -9224,7 +9480,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9590,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -8898,7 +9231,7 @@ index 5b856b6..51e0df0 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9637,8 @@ void close_open_query() {
+@@ -9381,6 +9747,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -8907,7 +9240,7 @@ index 5b856b6..51e0df0 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9664,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9774,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.

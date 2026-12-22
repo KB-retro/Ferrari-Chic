@@ -61,6 +61,15 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   native_gpu.cpp, vmaInvalidateAllocation). Sin eso la CPU leía líneas de imágenes viejas (la barra
   que destellaba arriba a la derecha). Además, las texturas de color nuevas se ponen a cero al
   crearlas (`zero_new_texture`): Vulkan las deja indefinidas y Mali enseña basura.
+- Huecos de textura (native_gpu.cpp: 4096 en un conjunto de descriptores sin límites, por fotograma
+  desde 815237c): el hueco 0 es siempre la textura blanca. Antes, sin huecos libres, cada textura nueva
+  se escribía en el 0, y todas (y todo lo que debía salir blanco) enseñaban la última escrita: el HUD
+  de carrera parpadeaba con otras texturas (Odin 3). Ahora una textura sin hueco sale blanca hasta
+  que se libera uno; los libres se reutilizan del más antiguo al más nuevo; con menos de 512 libres
+  se sueltan antes las texturas que no se dibujan; una resolución rehecha a otro tamaño estrena hueco
+  (antes reapuntaba el suyo con fotogramas en vuelo y perdía los de sus vistas), y una textura DXT
+  nunca se toma por una resolución. En el registro: «ORNATIVE pools» (cada minuto: huecos usados y
+  libres, peticiones sin hueco, texturas creadas, resoluciones) y «ORNATIVE Vulkan» (límites del driver).
 - Relay online (`tools/relay/outrun_relay.py`): límites por IP y de difusiones, datos solo desde la
   dirección registrada con PDRH. `net_relay_server` admite varios servidores separados por comas.
 - Versión: `apk.yml` fija `FERRARI_VERSION_NAME=0.1.<run_number>` (y `_CODE`); el APK sale como
@@ -71,9 +80,13 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
 - `apk.yml` se lanza a mano o con `[apk]` en el mensaje del commit subido a `desarrollo` (así usa la
   caché de DXC de esa rama). `comprobar.yml` usa ccache para el SDK, nunca para `outrun` (código generado).
 
-## Estado (21-12-2026)
+## Estado (22-12-2026)
 - APK completo (~354 MB con el juego) probado por el usuario en Pixel 11, AYN Odin 2 Portal y
   Anbernic RG 477M. En la RG 477M (Mali-G615, pantalla 4:3) salía una barra que destellaba arriba a la
   derecha con las luces: corregido (probablemente) con la invalidación de la memoria de lectura; si
   sigue, pedir el registro (Opciones > Rendimiento > Compartir el registro: lleva la línea
   «ORNATIVE readback memory» que dice si esa memoria es coherente).
+- AYN Odin 3 (Snapdragon 8 Elite, Adreno 830): el HUD de carrera parpadeaba en todos los modos (más
+  en HD), enseñando a ratos otras texturas (copia borrosa de la escena, el coche, una barra azul y
+  blanca) o nada. Corregido (probablemente) con los huecos de textura; si sigue, pedir el registro y
+  mirar «texture slots used up», la línea «ORNATIVE pools» y la de «ORNATIVE Vulkan».
