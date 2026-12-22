@@ -70,6 +70,15 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   (antes reapuntaba el suyo con fotogramas en vuelo y perdía los de sus vistas), y una textura DXT
   nunca se toma por una resolución. En el registro: «ORNATIVE pools» (cada minuto: huecos usados y
   libres, peticiones sin hueco, texturas creadas, resoluciones) y «ORNATIVE Vulkan» (límites del driver).
+- Barreras de memoria del juego (parche del SDK, codegen): el recompilador traducía `sync`, `lwsync`
+  y `eieio` del PowerPC como nada («x86 ya ordena la memoria») y no conocía `isync`. ARM reordena
+  lecturas y escrituras como el PowerPC: sin barreras, otro hilo puede ver un cerrojo del juego
+  liberado antes que lo escrito dentro, o una marca antes que los datos que anuncia (listas de dibujo
+  leídas a medio hacer durante un fotograma). Ahora el código generado llama a `REX_SYNC()`,
+  `REX_LWSYNC()`, `REX_EIEIO()` y `REX_ISYNC()` (definidas en `init_h.inja`): `dmb ish`, `dmb ish`,
+  `dmb ishst` y `dmb ishld` en arm64; nada en x86. Los accesos a memoria del juego ya eran `volatile`
+  (eso solo frena al compilador, no al procesador). Las atómicas del kernel del SDK (cerrojos,
+  secciones críticas) ya estaban bien en ARM.
 - Relay online (`tools/relay/outrun_relay.py`): límites por IP y de difusiones, datos solo desde la
   dirección registrada con PDRH. `net_relay_server` admite varios servidores separados por comas.
 - Versión: `apk.yml` fija `FERRARI_VERSION_NAME=0.1.<run_number>` (y `_CODE`); el APK sale como
@@ -86,7 +95,13 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   derecha con las luces: corregido (probablemente) con la invalidación de la memoria de lectura; si
   sigue, pedir el registro (Opciones > Rendimiento > Compartir el registro: lleva la línea
   «ORNATIVE readback memory» que dice si esa memoria es coherente).
-- AYN Odin 3 (Snapdragon 8 Elite, Adreno 830): el HUD de carrera parpadeaba en todos los modos (más
-  en HD), enseñando a ratos otras texturas (copia borrosa de la escena, el coche, una barra azul y
-  blanca) o nada. Corregido (probablemente) con los huecos de textura; si sigue, pedir el registro y
-  mirar «texture slots used up», la línea «ORNATIVE pools» y la de «ORNATIVE Vulkan».
+- AYN Odin 3 (Snapdragon 8 Elite: núcleos Oryon y Adreno 830): el HUD de carrera parpadeaba en todos
+  los modos (más en HD), enseñando a ratos otras texturas (copia borrosa de la escena, el coche, un
+  rectángulo rojo) o nada, y las nubes bajas aparecían y desaparecían de un fotograma a otro: piezas
+  sueltas de 1-2 fotogramas, solo en la Odin 3 (no en la Odin 2 Portal, 8 Gen 2, ni en la RG 477M,
+  Dimensity 8300, ni en el Pixel 11: todos con núcleos Cortex de ARM). Los huecos de textura NO eran la
+  causa (registro de v0.1.79: 514-530 de 4096 usados, ninguna petición sin hueco). Revisado sin
+  encontrar fallo: descriptores por fotograma, barreras de Plume, copia de constantes, retiro de
+  texturas, resolución de profundidad (0 copias), interpolación (estaba en 60). Causa más probable: las
+  barreras de memoria que faltaban (arriba): los Oryon reordenan mucho más que los Cortex, como los
+  chips M de Apple. Si sigue con las barreras, el siguiente sospechoso es el driver de la Adreno 830.

@@ -160,6 +160,62 @@ index 50638d6..15cf662 100644
  
  namespace rex {
  namespace ui {
+diff --git a/resources/templates/codegen/init_h.inja b/resources/templates/codegen/init_h.inja
+index 8449a0b..1e57355 100644
+--- a/resources/templates/codegen/init_h.inja
++++ b/resources/templates/codegen/init_h.inja
+@@ -124,6 +124,27 @@ extern PPCFuncMapping PPCFuncMappings[];
+ 
+ #define REX_MEMORY_SIZE 0x100000000ull
+ 
++//=============================================================================
++// Memory Barriers
++//=============================================================================
++// The guest's sync / lwsync / eieio / isync. x86 keeps loads and stores in
++// order by itself, so there they cost nothing. ARM reorders them as the
++// PowerPC does (the volatile accesses above only keep the compiler from it):
++// there the guest's own barriers must be real ones, or another thread can see
++// a guest lock released before the stores made under it, or a flag before the
++// data it announces (a game list read half made, for a frame).
++#if defined(__aarch64__)
++#define REX_SYNC() __asm__ __volatile__("dmb ish" ::: "memory")    // all orders
++#define REX_LWSYNC() __asm__ __volatile__("dmb ish" ::: "memory")  // all but store -> load
++#define REX_EIEIO() __asm__ __volatile__("dmb ishst" ::: "memory") // store -> store
++#define REX_ISYNC() __asm__ __volatile__("dmb ishld" ::: "memory") // load -> later accesses
++#else
++#define REX_SYNC() ((void)0)
++#define REX_LWSYNC() ((void)0)
++#define REX_EIEIO() ((void)0)
++#define REX_ISYNC() ((void)0)
++#endif
++
+ //=============================================================================
+ // MMIO
+ //=============================================================================
+diff --git a/resources/templates/test/ppc_config_h.inja b/resources/templates/test/ppc_config_h.inja
+index f2c2d62..ea08e11 100644
+--- a/resources/templates/test/ppc_config_h.inja
++++ b/resources/templates/test/ppc_config_h.inja
+@@ -82,6 +82,19 @@
+ 
+ #define REX_MEMORY_SIZE 0x100000000ull
+ 
++// The guest's memory barriers (as in the codegen's init header).
++#if defined(__aarch64__)
++#define REX_SYNC() __asm__ __volatile__("dmb ish" ::: "memory")
++#define REX_LWSYNC() __asm__ __volatile__("dmb ish" ::: "memory")
++#define REX_EIEIO() __asm__ __volatile__("dmb ishst" ::: "memory")
++#define REX_ISYNC() __asm__ __volatile__("dmb ishld" ::: "memory")
++#else
++#define REX_SYNC() ((void)0)
++#define REX_LWSYNC() ((void)0)
++#define REX_EIEIO() ((void)0)
++#define REX_ISYNC() ((void)0)
++#endif
++
+ //=============================================================================
+ // Function Dispatch
+ //=============================================================================
 diff --git a/src/audio/xma_context.cpp b/src/audio/xma_context.cpp
 index 19ba6b3..bbad74d 100644
 --- a/src/audio/xma_context.cpp
@@ -344,6 +400,75 @@ index 19ba6b3..bbad74d 100644
 +  std::rename(tmp_path.c_str(), wav_path);
 +  return 0;
 +}
+diff --git a/src/codegen/builders.h b/src/codegen/builders.h
+index 24894f2..1e0ca1e 100644
+--- a/src/codegen/builders.h
++++ b/src/codegen/builders.h
+@@ -383,6 +383,7 @@ bool build_attn(BuilderContext& ctx);
+ bool build_sync(BuilderContext& ctx);
+ bool build_lwsync(BuilderContext& ctx);
+ bool build_eieio(BuilderContext& ctx);
++bool build_isync(BuilderContext& ctx);
+ bool build_db16cyc(BuilderContext& ctx);
+ bool build_cctpl(BuilderContext& ctx);
+ bool build_cctpm(BuilderContext& ctx);
+diff --git a/src/codegen/builders/system.cpp b/src/codegen/builders/system.cpp
+index b2d70f5..ff5a3ce 100644
+--- a/src/codegen/builders/system.cpp
++++ b/src/codegen/builders/system.cpp
+@@ -30,21 +30,34 @@ bool build_attn(BuilderContext& ctx) {
+   return true;
+ }
+ 
++// The guest's memory barriers. x86 keeps loads and stores in order by itself
++// (REX_SYNC & co. cost nothing there), but ARM reorders them as the PowerPC
++// does: there they must be real barriers, or a guest lock's release, or a
++// flag set after the data it announces, can reach another thread before the
++// data (see the REX_SYNC definitions in the generated init header).
+ bool build_sync(BuilderContext& ctx) {
+-  // Memory barrier, x86 has strong ordering so this is a no-op
+-  (void)ctx;
++  // Full barrier: every access before it before every access after it.
++  ctx.println("\tREX_SYNC();");
+   return true;
+ }
+ 
+ bool build_lwsync(BuilderContext& ctx) {
+-  // Lightweight memory barrier, x86 has strong ordering so this is a no-op
+-  (void)ctx;
++  // Lightweight barrier (all orders but store -> load): a lock's release, data
++  // before the flag that announces it.
++  ctx.println("\tREX_LWSYNC();");
+   return true;
+ }
+ 
+ bool build_eieio(BuilderContext& ctx) {
+-  // Enforce in-order execution of I/O, x86 has strong ordering so this is a no-op
+-  (void)ctx;
++  // Stores (and I/O) in order: earlier stores seen before later ones.
++  ctx.println("\tREX_EIEIO();");
++  return true;
++}
++
++bool build_isync(BuilderContext& ctx) {
++  // After a branch on a loaded value (a lock taken, a flag seen): later
++  // accesses after that load (acquire).
++  ctx.println("\tREX_ISYNC();");
+   return true;
+ }
+ 
+diff --git a/src/codegen/instruction_dispatch.cpp b/src/codegen/instruction_dispatch.cpp
+index 40ae269..e124555 100644
+--- a/src/codegen/instruction_dispatch.cpp
++++ b/src/codegen/instruction_dispatch.cpp
+@@ -319,6 +319,7 @@ static const std::unordered_map<int, Builder>& GetDispatchTable() {
+       {PPC_INST_SYNC, build_sync},
+       {PPC_INST_LWSYNC, build_lwsync},
+       {PPC_INST_EIEIO, build_eieio},
++      {PPC_INST_ISYNC, build_isync},
+       {PPC_INST_DB16CYC, build_db16cyc},
+       {PPC_INST_CCTPL, build_cctpl},
+       {PPC_INST_CCTPM, build_cctpm},
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 index faa4847..f669a5a 100644
 --- a/src/core/CMakeLists.txt
