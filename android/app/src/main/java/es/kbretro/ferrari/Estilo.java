@@ -100,11 +100,19 @@ final class Estilo {
         return false;
     }
 
+    static void sinHaloFoco(View v) {
+        if (v == null) return;
+        v.setDefaultFocusHighlightEnabled(false);
+        if (v instanceof android.view.ViewGroup g) {
+            for (int i = 0; i < g.getChildCount(); i++) sinHaloFoco(g.getChildAt(i));
+        }
+    }
+
     /** Pantalla completa, sin barras del sistema y siempre en horizontal. */
     static void pantallaCompleta(android.app.Activity a) {
         a.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         android.view.Window w = a.getWindow();
-        w.getDecorView().setDefaultFocusHighlightEnabled(false);
+        sinHaloFoco(w.getDecorView());
         w.setDecorFitsSystemWindows(false);
         android.view.WindowInsetsController c = w.getInsetsController();
         if (c != null) {

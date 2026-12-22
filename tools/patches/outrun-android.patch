@@ -7593,7 +7593,7 @@ index b000bbd..d4337d1 100644
  }
  void EndFrame(){titleActive=titlePolled;titlePolled=false;if(plan.target>=0 && GetTickCount64()>plan.deadline){Clear();plan={};}}
 diff --git a/src/multiplayer_options.cpp b/src/multiplayer_options.cpp
-index 58c8d55..3b615a8 100644
+index 58c8d55..99ebfb6 100644
 --- a/src/multiplayer_options.cpp
 +++ b/src/multiplayer_options.cpp
 @@ -23,6 +23,7 @@
@@ -7604,7 +7604,7 @@ index 58c8d55..3b615a8 100644
  
  namespace outrun::multiplayer {
  namespace {
-@@ -58,15 +59,31 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
+@@ -58,15 +59,34 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
   private:
    rex::ui::Window* window_;
    char name_[16]{};
@@ -7613,6 +7613,7 @@ index 58c8d55..3b615a8 100644
    char host_[16]{};
    bool showPing_=false,waitRelease_=true;
 +  bool textInputActive_=false;
++  bool editingText_=false,editFocus_=false;
    WORD previousButtons_=0;
    int selected_=0;
    bool focus_=false;
@@ -7632,11 +7633,13 @@ index 58c8d55..3b615a8 100644
 +#endif
 +  }
    void Dismiss() {
++    editingText_=false;
++    editFocus_=false;
 +    SyncTextInput(false);
      outrun::pointer::Clear();
      ImGui::CloseCurrentPopup();modal=false;
      if(!previousKeyboardNav_)GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
-@@ -74,25 +91,42 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
+@@ -74,25 +94,42 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
    }
    bool Accept() {
      error_=ValidateName(name_);
@@ -7682,7 +7685,7 @@ index 58c8d55..3b615a8 100644
        return false;
      }
    }
-@@ -114,20 +148,24 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
+@@ -114,83 +151,146 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
          std::memset(name_,0,sizeof(name_));
          std::memcpy(name_,saved.name.data(),std::min(saved.name.size(),size_t(15)));
          showPing_=saved.showPing;
@@ -7702,22 +7705,41 @@ index 58c8d55..3b615a8 100644
      const float scale=std::clamp(io.DisplaySize.y/720.0f,0.8f,1.5f);
      ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x/2,io.DisplaySize.y/2),ImGuiCond_Always,ImVec2(.5f,.5f));
 -    ImGui::SetNextWindowSize(ImVec2(std::min(640.f*scale,io.DisplaySize.x-24),0),ImGuiCond_Always);
-+    ImGui::SetNextWindowSize(ImVec2(std::min(680.f*scale,io.DisplaySize.x-24),0),ImGuiCond_Always);
-     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(24*scale,20*scale));
-     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(10*scale,8*scale));
+-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(24*scale,20*scale));
+-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(10*scale,8*scale));
 -    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(12*scale,14*scale));
-+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(12*scale,12*scale));
-     ImGui::PushStyleColor(ImGuiCol_PopupBg,ImVec4(.025f,.13f,.24f,1));
-     ImGui::PushStyleColor(ImGuiCol_TitleBgActive,ImVec4(.0f,.42f,.69f,1));
-     ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.025f,.28f,.49f,1));
-@@ -136,59 +174,73 @@ class OptionsDialog final:public rex::ui::ImGuiDialog,public rex::ui::WindowInpu
-     ImGui::PushStyleColor(ImGuiCol_CheckMark,ImVec4(1,.71f,.08f,1));
-     ImGui::PushStyleColor(ImGuiCol_Border,ImVec4(.1f,.65f,.9f,1));
-     ImGui::PushStyleColor(ImGuiCol_Separator,ImVec4(.08f,.35f,.55f,1));
+-    ImGui::PushStyleColor(ImGuiCol_PopupBg,ImVec4(.025f,.13f,.24f,1));
+-    ImGui::PushStyleColor(ImGuiCol_TitleBgActive,ImVec4(.0f,.42f,.69f,1));
+-    ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.025f,.28f,.49f,1));
+-    ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.03f,.35f,.65f,1));
+-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.08f,.55f,.85f,1));
+-    ImGui::PushStyleColor(ImGuiCol_CheckMark,ImVec4(1,.71f,.08f,1));
+-    ImGui::PushStyleColor(ImGuiCol_Border,ImVec4(.1f,.65f,.9f,1));
+-    ImGui::PushStyleColor(ImGuiCol_Separator,ImVec4(.08f,.35f,.55f,1));
 -    if(ImGui::BeginPopupModal("Multiplayer Options",nullptr,
-+    if(ImGui::BeginPopupModal("Opciones Multijugador",nullptr,
-           ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove)) {
+-          ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove)) {
 -      ImGui::SetWindowFontScale(1.65f*scale);
++    ImGui::SetNextWindowSize(ImVec2(std::min(700.f*scale,io.DisplaySize.x-24),0),ImGuiCond_Always);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(28*scale,22*scale));
++    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(12*scale,8*scale));
++    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(12*scale,11*scale));
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,14.0f*scale);
++    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,8.0f*scale);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,2.0f);
++    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg,ImVec4(0.01f,0.03f,0.07f,0.62f));
++    ImGui::PushStyleColor(ImGuiCol_PopupBg,ImVec4(.03f,.09f,.19f,.95f));
++    ImGui::PushStyleColor(ImGuiCol_FrameBg,ImVec4(.05f,.18f,.34f,.95f));
++    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,ImVec4(.08f,.26f,.48f,.95f));
++    ImGui::PushStyleColor(ImGuiCol_FrameBgActive,ImVec4(.10f,.32f,.56f,1.f));
++    ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.05f,.22f,.42f,.95f));
++    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(.10f,.46f,.75f,1.f));
++    ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(.15f,.55f,.85f,1.f));
++    ImGui::PushStyleColor(ImGuiCol_CheckMark,ImVec4(1,.74f,.12f,1.f));
++    ImGui::PushStyleColor(ImGuiCol_Border,ImVec4(.12f,.72f,.95f,.9f));
++    ImGui::PushStyleColor(ImGuiCol_Separator,ImVec4(.12f,.55f,.82f,.45f));
++    ImGui::PushStyleColor(ImGuiCol_NavHighlight,ImVec4(1.f,.74f,.12f,.9f));
++    if(ImGui::BeginPopupModal("Opciones Multijugador",nullptr,
++          ImGuiWindowFlags_NoTitleBar|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoMove)) {
 +      ImGui::SetWindowFontScale(1.55f*scale);
        const WORD buttons=Buttons();
        if(!buttons)waitRelease_=false;
@@ -7727,74 +7749,128 @@ index 58c8d55..3b615a8 100644
 -      if(pressed & XINPUT_GAMEPAD_DPAD_UP){selected_=(selected_+4)%5;focus_=true;}
 -      // Backspace remains text editing in the name/address fields; elsewhere
 -      // it backs out like B. Enter/Space already activate ImGui navigation.
-+      if(pressed & XINPUT_GAMEPAD_DPAD_DOWN){selected_=(selected_+1)%7;focus_=true;}
-+      if(pressed & XINPUT_GAMEPAD_DPAD_UP){selected_=(selected_+6)%7;focus_=true;}
-       bool cancel=(pressed & XINPUT_GAMEPAD_B) || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
-           (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Backspace));
+-      bool cancel=(pressed & XINPUT_GAMEPAD_B) || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+-          (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Backspace));
++      if(pressed & XINPUT_GAMEPAD_DPAD_DOWN){selected_=(selected_+1)%7;focus_=true;editingText_=false;editFocus_=false;}
++      if(pressed & XINPUT_GAMEPAD_DPAD_UP){selected_=(selected_+6)%7;focus_=true;editingText_=false;editFocus_=false;}
++      if((pressed & XINPUT_GAMEPAD_DPAD_RIGHT) && selected_==5){selected_=6;focus_=true;}
++      if((pressed & XINPUT_GAMEPAD_DPAD_LEFT) && selected_==6){selected_=5;focus_=true;}
++      const bool exitEdit=editingText_ && ((pressed & XINPUT_GAMEPAD_B) || ImGui::IsKeyPressed(ImGuiKey_Escape));
++      if(exitEdit){editingText_=false;editFocus_=false;ImGui::SetWindowFocus();}
++      bool cancel=!exitEdit && ((pressed & XINPUT_GAMEPAD_B) || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
++          (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Backspace)));
        bool accept=false;
        const bool activate=(pressed & XINPUT_GAMEPAD_A)!=0;
 -      ImGui::TextUnformatted("Online Name");
-+      ImGui::TextUnformatted("Nombre online");
-       ImGui::SameLine(235*scale);
-       ImGui::SetNextItemWidth(-1);
-       if(focus_ && selected_==0)ImGui::SetKeyboardFocusHere();
-       ImGui::InputText("##player_name",name_,sizeof(name_));
-       if(!focus_ && ImGui::IsItemFocused())selected_=0;
+-      ImGui::SameLine(235*scale);
+-      ImGui::SetNextItemWidth(-1);
+-      if(focus_ && selected_==0)ImGui::SetKeyboardFocusHere();
+-      ImGui::InputText("##player_name",name_,sizeof(name_));
+-      if(!focus_ && ImGui::IsItemFocused())selected_=0;
 -      ImGui::PushTextWrapPos(0.0f);ImGui::TextDisabled("1-15 characters, shown to other players. Use your keyboard to edit.");ImGui::PopTextWrapPos();
++      if(!editingText_ && activate && (selected_==0 || selected_==2 || selected_==3 || selected_==4)){
++        editingText_=true;
++        editFocus_=true;
++      }
++      const ImVec4 gold(1.0f,0.76f,0.14f,1.0f);
++      const ImVec4 normal(0.88f,0.94f,1.0f,1.0f);
++      const ImVec4 muted(0.58f,0.76f,0.92f,1.0f);
++      auto label=[&](const char* text,int row){
++        ImGui::TextColored(selected_==row ? gold : normal,"%s",text);
++        ImGui::SameLine(245*scale);
++      };
++      auto textField=[&](const char* id,int row,char* buf,size_t size,const char* hint){
++        const bool sel=(selected_==row);
++        const bool ed=(editingText_ && sel);
++        if(sel){
++          ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,2.0f);
++          ImGui::PushStyleColor(ImGuiCol_Border,gold);
++        }
++        ImGui::SetNextItemWidth(-1);
++        if(ed && editFocus_)ImGui::SetKeyboardFocusHere();
++        ImGuiInputTextFlags flags=ImGuiInputTextFlags_EnterReturnsTrue;
++        if(!ed)flags|=ImGuiInputTextFlags_ReadOnly;
++        const bool submitted=hint
++            ? ImGui::InputTextWithHint(id,hint,buf,size,flags)
++            : ImGui::InputText(id,buf,size,flags);
++        if(sel){ImGui::PopStyleColor();ImGui::PopStyleVar();}
++        if(ImGui::IsItemClicked()){selected_=row;editingText_=true;editFocus_=true;}
++        if(submitted){editingText_=false;editFocus_=false;ImGui::SetWindowFocus();}
++      };
++      if(focus_ && !editingText_)ImGui::SetWindowFocus();
++      ImGui::TextColored(gold,"OPCIONES MULTIJUGADOR");
        ImGui::Separator();
 -      ImGui::TextUnformatted("Your Local Address");
-+      const auto status = rex::kernel::xam::netplay::Status();
-+      ImGui::TextUnformatted("Estado");
-       ImGui::SameLine(235*scale);
+-      ImGui::SameLine(235*scale);
 -      ImGui::TextUnformatted(addressText.c_str());
 -      ImGui::TextUnformatted("Show Ping");
-+      if (status.connected) {
-+        ImGui::Text("Online (%s)", status.address.c_str());
-+      } else if (status.server_configured) {
-+        ImGui::TextUnformatted("Conectando al servidor...");
-+      } else {
-+        ImGui::Text("LAN (%s)", addressText.c_str());
-+      }
-+      ImGui::TextUnformatted("Mostrar ping");
-       ImGui::SameLine(235*scale);
-       if(focus_ && selected_==1)ImGui::SetKeyboardFocusHere();
-       ImGui::Checkbox("##ping",&showPing_);
-       if(!focus_ && ImGui::IsItemFocused())selected_=1;
+-      ImGui::SameLine(235*scale);
+-      if(focus_ && selected_==1)ImGui::SetKeyboardFocusHere();
+-      ImGui::Checkbox("##ping",&showPing_);
+-      if(!focus_ && ImGui::IsItemFocused())selected_=1;
 -      ImGui::SameLine();ImGui::TextUnformatted(showPing_ ? "On":"Off");
-+      ImGui::SameLine();ImGui::TextUnformatted(showPing_ ? "Sí":"No");
++      label("Nombre online",0);
++      textField("##player_name",0,name_,sizeof(name_),nullptr);
++      const auto status = rex::kernel::xam::netplay::Status();
++      ImGui::TextColored(muted,"Estado");
++      ImGui::SameLine(245*scale);
++      if (status.connected) {
++        ImGui::TextColored(ImVec4(0.35f,0.95f,0.55f,1.0f),"Online (%s)", status.address.c_str());
++      } else if (status.server_configured) {
++        ImGui::TextColored(gold,"Conectando al servidor...");
++      } else {
++        ImGui::TextColored(ImVec4(0.45f,0.85f,1.0f,1.0f),"LAN (%s)", addressText.c_str());
++      }
++      label("Mostrar ping",1);
++      if(selected_==1){
++        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,2.0f);
++        ImGui::PushStyleColor(ImGuiCol_Border,gold);
++      }
++      if(ImGui::Checkbox("##ping",&showPing_)){selected_=1;editingText_=false;editFocus_=false;}
++      if(selected_==1){ImGui::PopStyleColor();ImGui::PopStyleVar();}
++      ImGui::SameLine();ImGui::TextColored(showPing_ ? gold : muted,"%s",showPing_ ? "Sí":"No");
        if(selected_==1 && (activate || (pressed & (XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT))))showPing_=!showPing_;
        ImGui::Separator();
 -      ImGui::TextUnformatted("Host Address");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
-+      ImGui::TextUnformatted("Servidor online");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
-       if(focus_ && selected_==2)ImGui::SetKeyboardFocusHere();
+-      if(focus_ && selected_==2)ImGui::SetKeyboardFocusHere();
 -      ImGui::InputTextWithHint("##host_address","Automatic",host_,sizeof(host_));
-+      ImGui::InputTextWithHint("##relay_server","host:30760 (vacío = LAN)",relay_,sizeof(relay_));
-       if(!focus_ && ImGui::IsItemFocused())selected_=2;
+-      if(!focus_ && ImGui::IsItemFocused())selected_=2;
 -      ImGui::TextWrapped("Leave blank to find LAN lobbies automatically. If discovery fails, enter the host's IPv4 address.");
 -      if(!error_.empty())ImGui::TextWrapped("%s",error_.c_str());
--      ImGui::Separator();
-+      ImGui::TextUnformatted("Sala");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
-       if(focus_ && selected_==3)ImGui::SetKeyboardFocusHere();
++      label("Servidor online",2);
++      textField("##relay_server",2,relay_,sizeof(relay_),"host:30760 (vacío = LAN)");
++      label("Sala",3);
++      textField("##net_room",3,room_,sizeof(room_),"public");
++      label("IP anfitrión (LAN)",4);
++      textField("##host_address",4,host_,sizeof(host_),"Automática");
++      if(!error_.empty())ImGui::TextColored(ImVec4(1.0f,0.42f,0.38f,1.0f),"%s",error_.c_str());
+       ImGui::Separator();
+-      if(focus_ && selected_==3)ImGui::SetKeyboardFocusHere();
 -      cancel|=ImGui::Button("Cancel",ImVec2(145*scale,0)) || (selected_==3 && activate);
-+      ImGui::InputTextWithHint("##net_room","public",room_,sizeof(room_));
-       if(!focus_ && ImGui::IsItemFocused())selected_=3;
--      ImGui::SameLine();
-+      ImGui::TextUnformatted("IP anfitrión (LAN)");ImGui::SameLine(235*scale);ImGui::SetNextItemWidth(-1);
-       if(focus_ && selected_==4)ImGui::SetKeyboardFocusHere();
+-      if(!focus_ && ImGui::IsItemFocused())selected_=3;
++      if(selected_==5){
++        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,2.0f);
++        ImGui::PushStyleColor(ImGuiCol_Border,gold);
++        ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.12f,.42f,.72f,1.f));
++      }
++      cancel|=ImGui::Button("Cancelar",ImVec2(150*scale,0)) || (selected_==5 && activate);
++      if(selected_==5){ImGui::PopStyleColor(2);ImGui::PopStyleVar();}
+       ImGui::SameLine();
+-      if(focus_ && selected_==4)ImGui::SetKeyboardFocusHere();
 -      accept=ImGui::Button("Accept",ImVec2(145*scale,0)) || (selected_==4 && activate) || (pressed & XINPUT_GAMEPAD_START);
-+      ImGui::InputTextWithHint("##host_address","Automática",host_,sizeof(host_));
-       if(!focus_ && ImGui::IsItemFocused())selected_=4;
-+      if(!error_.empty())ImGui::TextWrapped("%s",error_.c_str());
-+      ImGui::Separator();
-+      if(focus_ && selected_==5)ImGui::SetKeyboardFocusHere();
-+      cancel|=ImGui::Button("Cancelar",ImVec2(145*scale,0)) || (selected_==5 && activate);
-+      if(!focus_ && ImGui::IsItemFocused())selected_=5;
-+      ImGui::SameLine();
-+      if(focus_ && selected_==6)ImGui::SetKeyboardFocusHere();
-+      accept=ImGui::Button("Aceptar",ImVec2(145*scale,0)) || (selected_==6 && activate) || (pressed & XINPUT_GAMEPAD_START);
-+      if(!focus_ && ImGui::IsItemFocused())selected_=6;
+-      if(!focus_ && ImGui::IsItemFocused())selected_=4;
++      if(selected_==6){
++        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,2.0f);
++        ImGui::PushStyleColor(ImGuiCol_Border,gold);
++        ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.12f,.42f,.72f,1.f));
++      }
++      accept=ImGui::Button("Aceptar",ImVec2(150*scale,0)) || (selected_==6 && activate) || (pressed & XINPUT_GAMEPAD_START);
++      if(selected_==6){ImGui::PopStyleColor(2);ImGui::PopStyleVar();}
++      ImGui::SameLine(0,20*scale);
++      ImGui::TextColored(muted,"B: Volver   Start: Guardar");
        focus_=false;
-+      SyncTextInput(io.WantTextInput);
++      editFocus_=false;
++      SyncTextInput(editingText_);
        cancel|=mouseCancel_.exchange(false);
        if(cancel)Dismiss();
        else if(accept && Accept())Dismiss();
@@ -7802,9 +7878,12 @@ index 58c8d55..3b615a8 100644
 +    } else {
 +      SyncTextInput(false);
      }
-     ImGui::PopStyleColor(8);ImGui::PopStyleVar(3);
+-    ImGui::PopStyleColor(8);ImGui::PopStyleVar(3);
++    ImGui::PopStyleColor(12);ImGui::PopStyleVar(6);
      bool show=false;PingSnapshot sample;
-@@ -212,11 +264,17 @@ std::unique_ptr<OptionsDialog> dialog;
+     {std::lock_guard lock(stateMutex);show=saved.showPing;if(ping)sample=ping->Snapshot();}
+     if(show) {
+@@ -212,11 +312,17 @@ std::unique_ptr<OptionsDialog> dialog;
  void Load(const std::filesystem::path& config) {
    settingsPath=config.parent_path()/"multiplayer-settings.toml";
    saved={rex::kernel::xam::netplay::PlayerName("Player"),false};
@@ -7823,7 +7902,7 @@ index 58c8d55..3b615a8 100644
    if(Enabled()) {
      // Older launcher configurations pinned a single interface, which also made
      // the SDK responder bind only that address. Normal play now uses all active
-@@ -230,6 +288,9 @@ void Load(const std::filesystem::path& config) {
+@@ -230,6 +336,9 @@ void Load(const std::filesystem::path& config) {
  }
  void Initialize(rex::ui::ImGuiDrawer* drawer,rex::ui::Window* window) {
    if(!Enabled())return;

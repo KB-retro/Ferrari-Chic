@@ -9,8 +9,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -33,6 +36,7 @@ public final class JuegoActivity extends SDLActivity {
     private long iniciadoEn;
     private boolean salidaVoluntaria;
     private boolean juegoPausado;
+    private boolean arrastrandoBotonMenu;
     private android.os.PerformanceHintManager.Session adpf;
     private android.net.wifi.WifiManager.MulticastLock multicastLock;
     private android.net.wifi.WifiManager.WifiLock wifiLock;
@@ -207,12 +211,86 @@ public final class JuegoActivity extends SDLActivity {
         redondo.setStroke(Estilo.dp(this, 1.5f), Estilo.MAGENTA);
         botonMenu.setBackground(redondo);
         botonMenu.setAlpha(0.7f);
-        botonMenu.setOnClickListener(v -> abrirMenu());
+
+        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        final float[] down = new float[4]; // rawX, rawY, startX, startY
+        final Runnable activarArrastre = () -> {
+            arrastrandoBotonMenu = true;
+            botonMenu.setScaleX(1.15f);
+            botonMenu.setScaleY(1.15f);
+            botonMenu.setAlpha(1.0f);
+            botonMenu.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        };
+        botonMenu.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    arrastrandoBotonMenu = false;
+                    down[0] = ev.getRawX();
+                    down[1] = ev.getRawY();
+                    down[2] = v.getX();
+                    down[3] = v.getY();
+                    adpfHandler.removeCallbacks(activarArrastre);
+                    adpfHandler.postDelayed(activarArrastre, 250);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getRawX() - down[0];
+                    float dy = ev.getRawY() - down[1];
+                    if (!arrastrandoBotonMenu && Math.hypot(dx, dy) > slop) {
+                        adpfHandler.removeCallbacks(activarArrastre);
+                        activarArrastre.run();
+                    }
+                    if (arrastrandoBotonMenu && mLayout != null) {
+                        int maxX = Math.max(0, mLayout.getWidth() - v.getWidth());
+                        int maxY = Math.max(0, mLayout.getHeight() - v.getHeight());
+                        v.setX(Math.max(0f, Math.min(maxX, down[2] + dx)));
+                        v.setY(Math.max(0f, Math.min(maxY, down[3] + dy)));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    adpfHandler.removeCallbacks(activarArrastre);
+                    if (arrastrandoBotonMenu) {
+                        arrastrandoBotonMenu = false;
+                        v.setScaleX(1f);
+                        v.setScaleY(1f);
+                        v.setAlpha(0.7f);
+                        if (mLayout != null) {
+                            int maxX = Math.max(1, mLayout.getWidth() - v.getWidth());
+                            int maxY = Math.max(1, mLayout.getHeight() - v.getHeight());
+                            Ajustes.prefs(this).edit()
+                                    .putFloat("menu_boton_x", Math.max(0f, Math.min(1f, v.getX() / maxX)))
+                                    .putFloat("menu_boton_y", Math.max(0f, Math.min(1f, v.getY() / maxY)))
+                                    .apply();
+                        }
+                    } else if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                        abrirMenu();
+                    }
+                    return true;
+            }
+            return false;
+        });
+
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(lado, lado);
         lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
         lp.addRule(RelativeLayout.CENTER_HORIZONTAL);
         lp.topMargin = Estilo.dp(this, 46);
         mLayout.addView(botonMenu, lp);
+        mLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (!arrastrandoBotonMenu) aplicarPosicionBotonMenu();
+        });
+    }
+
+    private void aplicarPosicionBotonMenu() {
+        if (botonMenu == null || mLayout == null) return;
+        float fx = Ajustes.prefs(this).getFloat("menu_boton_x", -1f);
+        float fy = Ajustes.prefs(this).getFloat("menu_boton_y", -1f);
+        if (fx < 0f || fy < 0f) return;
+        int w = mLayout.getWidth() - botonMenu.getWidth();
+        int h = mLayout.getHeight() - botonMenu.getHeight();
+        if (w <= 0 || h <= 0) return;
+        botonMenu.setX(Math.max(0f, Math.min(w, fx * w)));
+        botonMenu.setY(Math.max(0f, Math.min(h, fy * h)));
     }
 
     void aplicarTactilesEnVivo() {
