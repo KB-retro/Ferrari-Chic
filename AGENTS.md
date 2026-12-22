@@ -70,6 +70,18 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   (antes reapuntaba el suyo con fotogramas en vuelo y perdía los de sus vistas), y una textura DXT
   nunca se toma por una resolución. En el registro: «ORNATIVE pools» (cada minuto: huecos usados y
   libres, peticiones sin hueco, texturas creadas, resoluciones) y «ORNATIVE Vulkan» (límites del driver).
+- HUD Nítido (`hud::enlarge` en native_gpu.cpp): las hojas del HUD se amplían al cargarlas (k = 3, 4
+  u 8, `scale_for`). Base: bicúbica + máscara de enfoque con bordes de alfa duros (el Nítido de
+  antes). Encima, un «ajuste a paleta»: donde un vecindario de 4×4 téxeles tiene dos o tres colores
+  distintos (letras, números, contornos, marcas del velocímetro) cada píxel se lleva a su lado del
+  borde entre los dos que lo explican, con una transición de ~1 píxel de pantalla, solo donde la
+  bicúbica cruza de un color al otro en ~1 téxel (un borde). Los degradados del relleno y los brillos
+  no se tocan (si se tocan, salen manchas en el relleno de los números); fuera de los bordes solo se
+  quita el halo de la máscara de enfoque. Medido con el arte HD reducido y vuelto a ampliar, visto a
+  1080p, con y sin DXT: un tercio menos de error que el Nítido anterior y mejor en las seis hojas.
+  Mismo coste aproximado y sin un búfer más (las texturas se hacen varias a la vez, cada una en su
+  hilo). El modo HD usa lo mismo en lo que no tiene arte. Un algoritmo no inventa el detalle del arte
+  HD: lo que da es bordes limpios.
 - Barreras de memoria del juego (parche del SDK, codegen): el recompilador traducía `sync`, `lwsync`
   y `eieio` del PowerPC como nada («x86 ya ordena la memoria») y no conocía `isync`. ARM reordena
   lecturas y escrituras como el PowerPC: sin barreras, otro hilo puede ver un cerrojo del juego
@@ -88,6 +100,9 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
 - El proceso `:juego` se cierra al terminar la partida (el runtime no se reinicia en el mismo proceso).
 - `apk.yml` se lanza a mano o con `[apk]` en el mensaje del commit subido a `desarrollo` (así usa la
   caché de DXC de esa rama). `comprobar.yml` usa ccache para el SDK, nunca para `outrun` (código generado).
+- Gradle baja lo de Maven Central del espejo de Google (`settings.gradle.kts`, antes que
+  `mavenCentral()`): Maven Central responde 429 (Too Many Requests) a los runners de GitHub a ratos y
+  tumbaba el paso «APK (Gradle)» aun con sus tres intentos.
 
 ## Estado (22-12-2026)
 - APK completo (~354 MB con el juego) probado por el usuario en Pixel 11, AYN Odin 2 Portal y

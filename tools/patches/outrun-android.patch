@@ -8032,7 +8032,7 @@ index e53d052..a350ded 100644
  void SavePreferences(const std::filesystem::path& path, const Preferences& preferences);
  }
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..16f694a 100644
+index 5b856b6..1c7e5db 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -68,6 +68,7 @@
@@ -8465,16 +8465,269 @@ index 5b856b6..16f694a 100644
                             "/usr/share/fonts/TTF/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                             "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-@@ -4169,7 +4350,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+@@ -4082,11 +4263,28 @@ bool decode_base(const uint32_t* f, uint32_t addr, std::vector<uint8_t>& rgba, u
+   return decode_texture_seh(addr, fmt, endian, tiled, w, h, std::max(pitch, w), swizzle, rgba.data(), w * 4, ox, oy);
+ }
+ 
+-// Catmull-Rom enlargement by k (separable, clamped edges like the HUD's
+-// samplers), on premultiplied colour so transparent texels add no dark fringe;
+-// then, when `amount` > 0, an unsharp mask (box blur of radius k / 2).
+-// Returns straight-alpha RGBA8.
++// Enlargement by k for Sharp (and HD's cells with no art), on premultiplied
++// colour so transparent texels add no dark fringe. The base is Catmull-Rom,
++// then, when `amount` > 0, an unsharp mask (box blur of radius k / 2), with
++// hard alpha edges kept hard (the earlier Sharp). Over it, a "palette snap":
++// where a texel's 4x4 neighbourhood is two or three distinct colours
++// (lettering, digits, outlines, icons, dial marks; in colour or in alpha),
++// each pixel is matched to the pair of them that explains it, and where the
++// bicubic crosses from one to the other within about a texel (an edge, not a
++// fill's shading or a glow) it is put on its side of the edge, with a
++// transition about a screen pixel wide where the bicubic crosses the middle.
++// Off the edges only the unsharp mask's overshoot past the two colours (its
++// halo) is taken away. The four nearest cells' snaps are blended, so edges
++// don't jump from cell to cell. Against the HD art shrunk and enlarged again
++// (seen at 1080p), the error is about a third lower than the earlier Sharp's,
++// and lower on every sheet. Returns straight-alpha RGBA8.
+ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32_t h, uint32_t k, float amount) {
++  // Palette snap tuning (premultiplied RGBA distances; texel counts of a 4x4).
++  constexpr float kMinStep = 0.20f, kFullStep = 0.40f;  // flat colours this far apart: none .. full
++  constexpr float kThird = 0.25f;                       // a third colour: this far off the line
++  constexpr float kResLo = 0.01f, kResHi = 0.05f;       // pixel off its pair's line: full .. none
++  constexpr float kRamp = 0.55f;                        // edge width, over k (about a screen pixel)
++  constexpr float kSlopeLo = 0.25f, kSlopeHi = 0.45f;   // of the pair crossed per texel: shading .. an edge
+   const uint32_t W = w * k, H = h * k;
+   std::vector<float> pre(size_t(w) * h * 4);
+   for (size_t i = 0; i < size_t(w) * h; ++i) {
+@@ -4094,6 +4292,12 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+     for (int c = 0; c < 3; ++c) pre[i * 4 + c] = src[i * 4 + c] / 255.0f * a;
+     pre[i * 4 + 3] = a;
+   }
++  auto px = [&](int x, int y) { return &pre[(size_t(std::clamp(y, 0, int(h) - 1)) * w + std::clamp(x, 0, int(w) - 1)) * 4]; };
++  auto d2 = [](const float* a, const float* b) {
++    float s = 0;
++    for (int c = 0; c < 4; ++c) s += (a[c] - b[c]) * (a[c] - b[c]);
++    return s;
++  };
+   struct Taps { int i[4]; float w[4]; };
+   auto taps = [k](uint32_t n, uint32_t N) {
+     std::vector<Taps> t(N);
+@@ -4112,7 +4316,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+     return t;
+   };
+   const std::vector<Taps> tx = taps(w, W), ty = taps(h, H);
+-  std::vector<float> row(size_t(W) * h * 4);  // horizontal pass
++  std::vector<float> row(size_t(W) * h * 4);
+   for (uint32_t y = 0; y < h; ++y)
+     for (uint32_t x = 0; x < W; ++x)
+       for (int c = 0; c < 4; ++c) {
+@@ -4120,20 +4324,22 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+         for (int j = 0; j < 4; ++j) v += tx[x].w[j] * pre[(size_t(y) * w + tx[x].i[j]) * 4 + c];
+         row[(size_t(y) * W + x) * 4 + c] = v;
+       }
+-  std::vector<float> big(size_t(W) * H * 4);  // vertical pass
++  std::vector<float> cubic(size_t(W) * H * 4);
+   for (uint32_t y = 0; y < H; ++y)
+     for (uint32_t x = 0; x < W; ++x)
+       for (int c = 0; c < 4; ++c) {
+         float v = 0;
+         for (int j = 0; j < 4; ++j) v += ty[y].w[j] * row[(size_t(ty[y].i[j]) * W + x) * 4 + c];
+-        big[(size_t(y) * W + x) * 4 + c] = v;
++        cubic[(size_t(y) * W + x) * 4 + c] = v;
+       }
+   row.clear();
+   row.shrink_to_fit();
++  // The fallback: today's Sharp (unsharp mask on the bicubic, hard alpha).
++  std::vector<float> big = cubic;
+   if (amount > 0 && k >= 2) {
+     const int r = int(k / 2);
+-    std::vector<float> tmp(big.size()), blur(big.size());
+-    for (uint32_t y = 0; y < H; ++y)  // box blur, rows then columns
++    std::vector<float> tmp(big.size());  // horizontal box blur
++    for (uint32_t y = 0; y < H; ++y)
+       for (int c = 0; c < 4; ++c) {
+         float sum = 0;
+         for (int x = -r; x <= r; ++x) sum += big[(size_t(y) * W + std::clamp(x, 0, int(W) - 1)) * 4 + c];
+@@ -4143,46 +4349,159 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+                  big[(size_t(y) * W + std::max(int(x) - r, 0)) * 4 + c];
+         }
+       }
++    // The vertical one, applied as it goes (no third full-size buffer: builds
++    // run several at a time, each in its own thread).
+     for (uint32_t x = 0; x < W; ++x)
+       for (int c = 0; c < 4; ++c) {
+         float sum = 0;
+         for (int y = -r; y <= r; ++y) sum += tmp[(size_t(std::clamp(y, 0, int(H) - 1)) * W + x) * 4 + c];
+         for (uint32_t y = 0; y < H; ++y) {
+-          blur[(size_t(y) * W + x) * 4 + c] = sum / float(2 * r + 1);
++          float& b = big[(size_t(y) * W + x) * 4 + c];
++          b += amount * (b - sum / float(2 * r + 1));
+           sum += tmp[(size_t(std::min(int(y) + r + 1, int(H) - 1)) * W + x) * 4 + c] -
+                  tmp[(size_t(std::max(int(y) - r, 0)) * W + x) * 4 + c];
+         }
+       }
+-    for (size_t i = 0; i < big.size(); ++i) big[i] += amount * (big[i] - blur[i]);
+   }
+-  // Hard alpha edges (outlined lettering, icons: every texel around nearly
+-  // clear or nearly opaque) stay hard: the enlarged ramp, k pixels wide, is
+-  // narrowed to about 1.5 pixels. Soft glows and shadows keep theirs.
+   std::vector<uint8_t> hard(size_t(w) * h);
+   for (uint32_t y = 0; y < h; ++y)
+     for (uint32_t x = 0; x < w; ++x) {
+       bool ok = true;
+       for (int dy = -1; dy <= 1 && ok; ++dy)
+         for (int dx = -1; dx <= 1 && ok; ++dx) {
+-          const uint8_t a = src[(size_t(std::clamp(int(y) + dy, 0, int(h) - 1)) * w + std::clamp(int(x) + dx, 0, int(w) - 1)) * 4 + 3];
+-          ok = a < 26 || a > 229;
++          const float a = px(int(x) + dx, int(y) + dy)[3];
++          ok = a < 0.1f || a > 0.9f;
          }
        hard[size_t(y) * w + x] = ok;
      }
 -  const float ramp = std::min(0.5f, 0.75f / float(k));
-+  const float ramp = std::min(0.45f, 0.55f / float(k));
++  // Each cell's palette (the cell between texels x..x+1, y..y+1; its 4x4
++  // neighbourhood): the farthest pair, and the texel farthest from the line
++  // between them if it is a colour of its own (an outline between a fill and
++  // the background).
++  struct Pal { float c[3][4]; int n; };
++  std::vector<Pal> pal(size_t(w) * h);
++  const float kMinStep2 = kMinStep * kMinStep;  // flat colours this far apart at least
++  for (uint32_t y = 0; y < h; ++y)
++    for (uint32_t x = 0; x < w; ++x) {
++      const float* t[16];
++      for (int j = 0; j < 16; ++j) t[j] = px(int(x) - 1 + (j & 3), int(y) - 1 + (j >> 2));
++      float best = -1;
++      int a = 0, b = 0;
++      for (int i = 0; i < 16; ++i)
++        for (int j = i + 1; j < 16; ++j)
++          if (const float d = d2(t[i], t[j]); d > best) { best = d; a = i; b = j; }
++      Pal& p = pal[size_t(y) * w + x];
++      p.n = 0;
++      if (best < kMinStep2) continue;
++      std::memcpy(p.c[0], t[a], 16);
++      std::memcpy(p.c[1], t[b], 16);
++      p.n = 2;
++      float dir[4], len2 = 0;
++      for (int c = 0; c < 4; ++c) { dir[c] = t[b][c] - t[a][c]; len2 += dir[c] * dir[c]; }
++      float far = 0;
++      int cf = -1;
++      for (int i = 0; i < 16; ++i) {
++        float u = 0;
++        for (int c = 0; c < 4; ++c) u += (t[i][c] - t[a][c]) * dir[c];
++        u = std::clamp(u / len2, 0.0f, 1.0f);
++        float r = 0;
++        for (int c = 0; c < 4; ++c) { const float e = t[i][c] - t[a][c] - u * dir[c]; r += e * e; }
++        if (r > far) { far = r; cf = i; }
++      }
++      if (cf >= 0 && far > kThird * kThird * len2) {
++        std::memcpy(p.c[2], t[cf], 16);
++        p.n = 3;
++      }
++    }
++  const float ramp = std::min(0.45f, kRamp / float(k));
    std::vector<uint8_t> out(size_t(W) * H * 4);
-   for (size_t i = 0; i < size_t(W) * H; ++i) {
-     float a = std::clamp(big[i * 4 + 3], 0.0f, 1.0f);
-@@ -4237,6 +4418,17 @@ struct Made {
+-  for (size_t i = 0; i < size_t(W) * H; ++i) {
+-    float a = std::clamp(big[i * 4 + 3], 0.0f, 1.0f);
+-    if (k >= 2 && hard[size_t((i / W) / k) * w + (i % W) / k] && a > 0.0f && a < 1.0f) {
+-      const float t = std::clamp((a - 0.5f + ramp) / (2.0f * ramp), 0.0f, 1.0f);
+-      const float crisp = t * t * (3.0f - 2.0f * t);
+-      for (int c = 0; c < 3; ++c) big[i * 4 + c] *= crisp / a;  // same colour, new coverage
+-      big[i * 4 + 3] = a = crisp;
+-    }
+-    out[i * 4 + 3] = uint8_t(a * 255.0f + 0.5f);
+-    for (int c = 0; c < 3; ++c)
+-      out[i * 4 + c] = a > 0.0f ? uint8_t(std::clamp(big[i * 4 + c] / a, 0.0f, 1.0f) * 255.0f + 0.5f) : 0;
+-  }
++  for (uint32_t Y = 0; Y < H; ++Y)
++    for (uint32_t X = 0; X < W; ++X) {
++      const size_t i = size_t(Y) * W + X;
++      float* v = &big[i * 4];
++      // Fallback: hard alpha as today.
++      {
++        float a = std::clamp(v[3], 0.0f, 1.0f);
++        if (k >= 2 && hard[size_t(Y / k) * w + X / k] && a > 0.0f && a < 1.0f) {
++          const float r0 = std::min(0.45f, 0.55f / float(k));
++          const float t = std::clamp((a - 0.5f + r0) / (2.0f * r0), 0.0f, 1.0f);
++          const float crisp = t * t * (3.0f - 2.0f * t);
++          for (int c = 0; c < 3; ++c) v[c] *= crisp / a;
++          v[3] = crisp;
++        }
++      }
++      const float sx = (X + 0.5f) / float(k) - 1.0f, sy = (Y + 0.5f) / float(k) - 1.0f;  // (cell centres at x + 0.5)
++      const int bx = int(std::floor(sx)), by = int(std::floor(sy));
++      const float fx = sx - float(bx), fy = sy - float(by);
++      const float* q = &cubic[i * 4];
++      // The bicubic's slope here, per source texel (central differences).
++      float gx[4], gy[4];
++      {
++        const uint32_t xl = X > 0 ? X - 1 : X, xr = X + 1 < W ? X + 1 : X;
++        const uint32_t yl = Y > 0 ? Y - 1 : Y, yr = Y + 1 < H ? Y + 1 : Y;
++        const float sxk = float(k) / float(std::max(1u, xr - xl)), syk = float(k) / float(std::max(1u, yr - yl));
++        for (int c = 0; c < 4; ++c) {
++          gx[c] = (cubic[(size_t(Y) * W + xr) * 4 + c] - cubic[(size_t(Y) * W + xl) * 4 + c]) * sxk;
++          gy[c] = (cubic[(size_t(yr) * W + X) * 4 + c] - cubic[(size_t(yl) * W + X) * 4 + c]) * syk;
++        }
++      }
++      float delta[4] = {0, 0, 0, 0};
++      for (int j = 0; j < 4; ++j) {
++        const int cx = std::clamp(bx + (j & 1), 0, int(w) - 1), cy = std::clamp(by + (j >> 1), 0, int(h) - 1);
++        const float wj = ((j & 1) ? fx : 1.0f - fx) * ((j >> 1) ? fy : 1.0f - fy);
++        const Pal& p = pal[size_t(cy) * w + cx];
++        if (p.n < 2 || wj <= 0.0f) continue;
++        float bt = 0, br = 1e9f, bl = 0;
++        int ba = 0, bb = 1;
++        for (int pa = 0; pa < p.n; ++pa)
++          for (int pb = pa + 1; pb < p.n; ++pb) {
++            float dir[4], len2 = 0, u = 0;
++            for (int c = 0; c < 4; ++c) { dir[c] = p.c[pb][c] - p.c[pa][c]; len2 += dir[c] * dir[c]; }
++            if (len2 < kMinStep2) continue;
++            for (int c = 0; c < 4; ++c) u += (q[c] - p.c[pa][c]) * dir[c];
++            u /= len2;
++            const float uc = std::clamp(u, 0.0f, 1.0f);
++            float r = 0;
++            for (int c = 0; c < 4; ++c) { const float e = q[c] - p.c[pa][c] - uc * dir[c]; r += e * e; }
++            r /= len2;
++            if (r < br) { br = r; bt = u; ba = pa; bb = pb; bl = len2; }
++          }
++        if (br >= 1e8f) continue;
++        const float c1 = std::clamp((kResHi - br) / (kResHi - kResLo), 0.0f, 1.0f);
++        const float c2 = std::clamp((std::sqrt(bl) - kMinStep) / (kFullStep - kMinStep), 0.0f, 1.0f);
++        // An edge crosses from one colour to the other within about a texel; a
++        // gradient (a fill's shading, a glow) takes several.
++        float dtx = 0, dty = 0;
++        for (int c = 0; c < 4; ++c) {
++          const float dc = p.c[bb][c] - p.c[ba][c];
++          dtx += gx[c] * dc;
++          dty += gy[c] * dc;
++        }
++        const float slope = std::sqrt(dtx * dtx + dty * dty) / bl;
++        const float c3 = std::clamp((slope - kSlopeLo) / (kSlopeHi - kSlopeLo), 0.0f, 1.0f);
++        const float conf = c1 * c2 * wj;
++        if (conf <= 0) continue;
++        const float t = std::clamp((bt - 0.5f + ramp) / (2.0f * ramp), 0.0f, 1.0f);
++        const float sm = t * t * (3.0f - 2.0f * t);
++        // On an edge, the snap. Off it, only the fallback's overshoot past the
++        // two colours (the unsharp mask's halo) goes, along the line between
++        // them: shading within them stays.
++        float tv = 0;
++        for (int c = 0; c < 4; ++c) tv += (v[c] - p.c[ba][c]) * (p.c[bb][c] - p.c[ba][c]);
++        tv /= bl;
++        const float over = tv - std::clamp(tv, 0.0f, 1.0f);
++        for (int c = 0; c < 4; ++c) {
++          const float dc = p.c[bb][c] - p.c[ba][c];
++          const float plateau = v[c] - over * dc, edge = p.c[ba][c] + sm * dc;
++          delta[c] += conf * (plateau + c3 * (edge - plateau) - v[c]);
++        }
++      }
++      for (int c = 0; c < 4; ++c) v[c] += delta[c];
++      const float a = std::clamp(v[3], 0.0f, 1.0f);
++      out[i * 4 + 3] = uint8_t(a * 255.0f + 0.5f);
++      for (int c = 0; c < 3; ++c)
++        out[i * 4 + c] = a > 0.0f ? uint8_t(std::clamp(v[c] / a, 0.0f, 1.0f) * 255.0f + 0.5f) : 0;
++    }
+   return out;
+ }
+ 
+@@ -4237,6 +4556,17 @@ struct Made {
  std::mutex g_cache_mutex;
  std::unordered_map<uint64_t, std::shared_ptr<const Made>> g_cache;
  std::unordered_set<uint64_t> g_building;
@@ -8492,7 +8745,7 @@ index 5b856b6..16f694a 100644
  
  uint64_t cache_key(uint64_t hash, int mode) { return hash ^ (uint64_t(mode) << 60); }
  
-@@ -4246,14 +4438,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
+@@ -4246,14 +4576,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
    return it != g_cache.end() ? it->second : nullptr;
  }
  
@@ -8510,7 +8763,7 @@ index 5b856b6..16f694a 100644
          if (!(r.flags & kRace)) continue;
          for (uint32_t y = r.y; y < std::min(r.y + r.h, h); ++y)
            for (uint32_t x = r.x; x < std::min(r.x + r.w, w); ++x) std::memset(&base[(size_t(y) * w + x) * 4], 0, 4);
-@@ -4261,40 +4453,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4261,40 +4591,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
        made->rgba = std::move(base);
        made->w = w;
        made->h = h;
@@ -8625,7 +8878,7 @@ index 5b856b6..16f694a 100644
            const uint32_t x0 = std::min(r.x * k, made->w), y0 = std::min(r.y * k, made->h);
            const uint32_t x1 = std::min((r.x + r.w) * k, made->w), y1 = std::min((r.y + r.h) * k, made->h);
            // Brightness (over black), blurred by 0.3 texel so the 18 x 21 texel
-@@ -4340,14 +4575,15 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4340,14 +4713,15 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
          }
        }
      }
@@ -8645,7 +8898,7 @@ index 5b856b6..16f694a 100644
  }
  
  // Prepares a HUD texture for the current mode; false for other textures.
-@@ -4356,12 +4592,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4356,12 +4730,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
    pending = false;
    if (((f[5] >> 9) & 3) == 3) return false;
    const Texture* e = find(content);
@@ -8664,7 +8917,7 @@ index 5b856b6..16f694a 100644
          while (std::max(made->w, made->h) >> levels) ++levels;
        fill_rgba_levels(p, made->rgba, made->w, made->h, levels);
        p.hud_mode = int8_t(m);
-@@ -4369,10 +4607,10 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4369,10 +4745,10 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
      }
      pending = true;
      std::lock_guard<std::mutex> lock(g_cache_mutex);
@@ -8677,7 +8930,7 @@ index 5b856b6..16f694a 100644
      }
    }
    prepare_texture(f, addr, tex, p);
-@@ -4391,20 +4629,30 @@ void prepare_texture_hud(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_
+@@ -4391,20 +4767,30 @@ void prepare_texture_hud(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_
  // Game thread, at the start of a draw (may flush the upload ring): creates the
  // host texture and records the copies of its levels.
  // Descriptor slots: a slot freed by a re-uploaded or evicted texture is reused
@@ -8716,7 +8969,7 @@ index 5b856b6..16f694a 100644
    }
    return 0;
  }
-@@ -4431,6 +4679,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
+@@ -4431,6 +4817,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
      t.view = t.texture->createTextureView(vd);
    }
    t.slot = alloc_texture_slot();
@@ -8724,7 +8977,7 @@ index 5b856b6..16f694a 100644
    g.cmd->barriers(RenderBarrierStage::COPY, RenderTextureBarrier(t.texture.get(), RenderTextureLayout::COPY_DEST));
    for (uint32_t l = 0; l < p.levels.size(); ++l) {
      const auto& lv = p.levels[l];
-@@ -4443,7 +4692,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
+@@ -4443,7 +4830,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
                                                                          lv.row_pitch / p.block_bytes * p.block, off));
    }
    g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(t.texture.get(), RenderTextureLayout::SHADER_READ));
@@ -8733,7 +8986,7 @@ index 5b856b6..16f694a 100644
    return t.slot;
  }
  
-@@ -4504,6 +4753,8 @@ void apply_pending_restore();
+@@ -4504,6 +4891,8 @@ void apply_pending_restore();
  // components follow the constant selectors (0 / 1) of tex's fetch swizzle.
  // The colour channels keep the host order (the resolve holds the picture).
  uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
@@ -8742,7 +8995,7 @@ index 5b856b6..16f694a 100644
    if (!r.texture || r.span != 0 || r.cube || r.is_depth || g.depth_sets.count(tex)) return r.slot;
    const uint16_t sw = uint16_t((g32(tex + 40) >> 1) & 0xFFF);
    bool constant = false;
-@@ -4519,14 +4770,22 @@ uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
+@@ -4519,14 +4908,22 @@ uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
      }
      v.first = r.texture->createTextureView(vd);
      v.second = alloc_texture_slot();
@@ -8766,7 +9019,7 @@ index 5b856b6..16f694a 100644
    if (const auto r = g.resolved.find(tex); r != g.resolved.end()) return &r->second;
    if (const auto rb = g.resolved_base.find(g32(tex + 32) & 0xFFFFF000u); rb != g.resolved_base.end())
      if (const auto r = g.resolved.find(rb->second); r != g.resolved.end() && r->second.texture) return &r->second;
-@@ -4535,7 +4794,18 @@ const ResolvedTexture* resolved_for(uint32_t tex) {
+@@ -4535,7 +4932,18 @@ const ResolvedTexture* resolved_for(uint32_t tex) {
  
  uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    if (!tex) return 0;
@@ -8786,7 +9039,7 @@ index 5b856b6..16f694a 100644
    if (r != g.resolved.end()) {
      if (r->second.depth_pending && may_commit) {
        r->second.depth_used_frame = g.frames + 1;
-@@ -4545,7 +4815,8 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+@@ -4545,7 +4953,8 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    }
    uint32_t f[6];
    for (int i = 0; i < 6; ++i) f[i] = g32(tex + 28 + i * 4);
@@ -8796,7 +9049,7 @@ index 5b856b6..16f694a 100644
      const auto rr = g.resolved.find(rb->second);
      if (rr != g.resolved.end() && rr->second.texture) {
        // A depth resolve read through a k_8_8_8_8 texture: its D24S8 words.
-@@ -4562,7 +4833,7 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+@@ -4562,7 +4971,7 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    }
    // The menu atlas, when a controller comes or goes: its icons again.
    if (t.texture && t.keyboard >= 0 && may_commit && (t.keyboard == 1) == outrun::pointer::controllerConnected.load()) {
@@ -8805,7 +9058,7 @@ index 5b856b6..16f694a 100644
      PreparedTexture p;
      prepare_texture_hud(f, t.addr, tex, t.content, p);
      return commit_texture(t, p);
-@@ -4570,24 +4841,27 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+@@ -4570,24 +4979,27 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    // A HUD texture, when Settings > HUD changes: made again for the new mode.
    if (t.texture && t.hud_mode >= 0 && may_commit &&
        (t.hud_mode != hud::mode() || (t.hud_pending && hud::cached(t.content, t.hud_mode)))) {
@@ -8837,7 +9090,7 @@ index 5b856b6..16f694a 100644
    if (t.texture || t.slot == UINT32_MAX || !may_commit) return t.texture ? t.slot : 0;
    struct Timer {
      double t0 = now_ms();
-@@ -4748,7 +5022,7 @@ uint32_t sampler_slot(uint32_t dev, uint32_t sampler, uint32_t tex) {
+@@ -4748,7 +5160,7 @@ uint32_t sampler_slot(uint32_t dev, uint32_t sampler, uint32_t tex) {
    sd.borderColor = border == 1 ? RenderBorderColor::OPAQUE_WHITE : RenderBorderColor::TRANSPARENT_BLACK;
    g.sampler_objects.push_back(g.device->createSampler(sd));
    const uint32_t slot = uint32_t(g.sampler_objects.size());  // slot 0 = default
@@ -8846,7 +9099,7 @@ index 5b856b6..16f694a 100644
    g.sampler_slots[key] = slot;
    return slot;
  }
-@@ -5059,7 +5333,14 @@ void bind_target() {
+@@ -5059,7 +5471,14 @@ void bind_target() {
    g.bound_h = g_scene_h;
  }
  
@@ -8861,7 +9114,7 @@ index 5b856b6..16f694a 100644
    take_shader_ops();  // (every draw calls this before looking up its shaders)
    if (g.recording) return;
    if (g.frames == 300 || g.frames == 3600) {
-@@ -5111,6 +5392,7 @@ void begin_frame() {
+@@ -5111,6 +5530,7 @@ void begin_frame() {
      for (auto& [dest, r] : g.resolved) {  // full-size depth resolves: made again from the new targets
        if (!g.depth_sets.count(dest) || !r.texture || r.span != 0) continue;
        g.retired_textures.push_back({g.frames, std::move(r.texture), r.slot});
@@ -8869,7 +9122,7 @@ index 5b856b6..16f694a 100644
        r.depth_pending = false;
        r.depth_src = nullptr;
      }
-@@ -5139,7 +5421,7 @@ void begin_frame() {
+@@ -5139,7 +5559,7 @@ void begin_frame() {
      size_t n = 0;
      for (auto& [key, t] : g.textures_by_fetch) {
        if (!t.texture) continue;
@@ -8878,7 +9131,7 @@ index 5b856b6..16f694a 100644
        ++n;
      }
      g.textures_by_fetch.clear();  // (a texture still on the worker is dropped with its job)
-@@ -5176,10 +5458,10 @@ void set_common_state(uint32_t dev) {
+@@ -5176,10 +5596,10 @@ void set_common_state(uint32_t dev) {
    // command list (re-setting them every draw reset all root bindings).
    if (!g.layout_bound) {
      g.cmd->setGraphicsPipelineLayout(g.layout.get());
@@ -8893,7 +9146,7 @@ index 5b856b6..16f694a 100644
      g.layout_bound = true;
    }
    const uint32_t vp = dev + kDevViewport;
-@@ -5191,7 +5473,7 @@ void set_common_state(uint32_t dev) {
+@@ -5191,7 +5611,7 @@ void set_common_state(uint32_t dev) {
    if (f[2] <= 0 || f[3] <= 0 || (g32(dev + 10572) & 0x3F) == 0) {
      f[0] = f[1] = 0; f[2] = float(kGuestW); f[3] = float(kGuestH); f[4] = 0; f[5] = 1;
    }
@@ -8902,7 +9155,7 @@ index 5b856b6..16f694a 100644
    // Perfect Dark sets an inverted depth range (MinZ 1, MaxZ 0: reversed depth,
    // cleared to 0 and tested GREATER_EQUAL); GoldenEye's "MaxZ 1 if not above
    // MinZ" flattened all its depth to 1. Kept as given, within [0, 1].
-@@ -5206,8 +5488,9 @@ void set_common_state(uint32_t dev) {
+@@ -5206,8 +5626,9 @@ void set_common_state(uint32_t dev) {
      const uint32_t tl = g32(dev + kDevWindowScissorTL), br = g32(dev + kDevWindowScissorBR);
      const int32_t l = tl & 0x7FFF, t = (tl >> 16) & 0x7FFF, r = br & 0x7FFF, b = (br >> 16) & 0x7FFF;
      if (r > l && b > t) {
@@ -8914,7 +9167,7 @@ index 5b856b6..16f694a 100644
      }
      g.cmd->setScissors(&scissor, 1);
    }
-@@ -5529,7 +5812,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
+@@ -5529,7 +5950,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
    d.cullMode = culled == 0 ? RenderCullMode::NONE
                 : (culled == 1) != ccw_front ? RenderCullMode::FRONT : RenderCullMode::BACK;
    d.depthBias = r.depth_bias;
@@ -8923,7 +9176,7 @@ index 5b856b6..16f694a 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6350,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6488,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
@@ -8956,7 +9209,7 @@ index 5b856b6..16f694a 100644
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -6117,7 +6426,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6117,7 +6564,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
               (uint64_t(el.usage) << 8 | el.index | uint64_t(uint8_t(el.exp)) << 16 | uint64_t(el.swizzle) << 24) *
                   0xC2B2AE3D27D4EB4Full;
    layout ^= (uint64_t(lo) << 32 | vcount) * 0x9E3779B97F4A7C15ull;
@@ -8965,7 +9218,7 @@ index 5b856b6..16f694a 100644
    uint64_t content = 0;
    const double t_h = prof_ms();
    const bool hashed = !entry || hash_sources_seh(sources.data(), sources.size(), uint32_t(lo), vcount, &content);
-@@ -6145,6 +6454,26 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6145,6 +6592,26 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
      ++g.skipped; ++g.skip_reason[4];
      return;
    }
@@ -8992,7 +9245,7 @@ index 5b856b6..16f694a 100644
    size_t rect_pos = els.size();  // the position element (for the right-angle corner)
    for (size_t e = 0; e < els.size(); ++e)
      if (els[e].usage == 0 && hfmts[e].kind != HostKind::kRaw && hfmts[e].size >= 8 && rect_pos == els.size()) rect_pos = e;
-@@ -6510,7 +6839,7 @@ void copy_scene_to(RenderTexture* dst) {
+@@ -6510,7 +6977,7 @@ void copy_scene_to(RenderTexture* dst) {
  // the schedule re-anchors after a real hitch).
  void precise_wait_until(double target_ms) {
  #if !defined(_WIN32)
@@ -9001,7 +9254,7 @@ index 5b856b6..16f694a 100644
    const double now = now_ms();
    if (target_ms - now > ahead) {
      const double ms = target_ms - now - ahead;
-@@ -6658,8 +6987,14 @@ void test_timer() {
+@@ -6658,8 +7125,14 @@ void test_timer() {
    static uint64_t next = 0;
    static double t_prev = 0;  // game seconds at the last look (the windows are timed in game time)
    const double t_now = double(rex::chrono::Clock::QueryGuestTickCount()) / double(rex::chrono::Clock::guest_tick_frequency());
@@ -9018,7 +9271,7 @@ index 5b856b6..16f694a 100644
    if (phase == 0) {
      for (uint32_t c = 0x82000000u; c < 0x84000000u; c += 0x10000)
        if (readable_seh(c, c + 0xFFFF)) timer_scan_seh(c, 0x10000, cands);
-@@ -8555,6 +8890,7 @@ void present_frame() {
+@@ -8555,6 +9028,7 @@ void present_frame() {
      g_interp.timed[g.slot] = 0;
    }
    if (finished || !g.pending[g.slot]) harvest_queries(g.slot);
@@ -9026,7 +9279,7 @@ index 5b856b6..16f694a 100644
    g.present_ms[0] = p1 - p0; g.present_ms[1] = p3 - p2; g.present_ms[2] = p4 - p3; g.present_ms[3] = now_ms() - p4;
    g.const_used = 0;
    g.const_dedup.clear();
-@@ -8590,7 +8926,9 @@ void present_frame() {
+@@ -8590,7 +9064,9 @@ void present_frame() {
    // Buffers dropped two or more frames ago are no longer used by the GPU.
    std::erase_if(g.retired_textures, [](const auto& r) {
      if (r.frame + kFrames > g.frames) return false;
@@ -9037,7 +9290,7 @@ index 5b856b6..16f694a 100644
      return true;
    });
    std::erase_if(g.retired_sets, [](const auto& r) { return r.frame + kFrames <= g.frames; });
-@@ -8614,20 +8952,35 @@ void present_frame() {
+@@ -8614,20 +9090,35 @@ void present_frame() {
    // Textures not drawn for 30 s give back their slot and memory (they decode
    // again if drawn later); ones that could not be prepared are tried again.
    // Kept for good, a long session (car select, a race into its later stages)
@@ -9085,7 +9338,7 @@ index 5b856b6..16f694a 100644
    g.last_pipe_ms = g.pipe_ms; g.last_tex_ms = g.tex_ms; g.last_pipe_n = g.pipe_n; g.last_tex_n = g.tex_n;
    g.pipe_ms = g.tex_ms = 0; g.pipe_n = g.tex_n = 0; g.tex_requests = 0;
    if ((g.frames % kStatsFrames) == kStatsFrames - 1) {
-@@ -8638,13 +8991,15 @@ void present_frame() {
+@@ -8638,13 +9129,15 @@ void present_frame() {
                           p.bump == UINT64_MAX ? 0.0 : (p.chunk - std::min(p.bump, p.chunk)) / 1048576.0);
      };
      REXKRNL_INFO("ORNATIVE pools: vertex {} ({} entries); index {} ({} entries); upload ring peak {:.1f} of {:.0f} MB, "
@@ -9105,7 +9358,7 @@ index 5b856b6..16f694a 100644
      g.flushes_600 = 0;
      // Video memory this process uses on the adapter (local: VRAM, or the iGPU's
      // carve-out; non-local: system memory the GPU reads), and the render-target sets.
-@@ -8788,7 +9143,7 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8788,7 +9281,7 @@ void native_depth_resolve(uint32_t dest) {
      g.cmd->copyTextureRegion(RenderTextureCopyLocation::Subresource(r.texture.get(), 0),
                               RenderTextureCopyLocation::PlacedFootprint(g.upload.get(), RenderFormat::R32_FLOAT, 1, 1, 1, 64, off));
      g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(r.texture.get(), RenderTextureLayout::SHADER_READ));
@@ -9114,7 +9367,7 @@ index 5b856b6..16f694a 100644
      g.bound_fb = nullptr;
      bind_target();
      return;
-@@ -8799,8 +9154,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +9292,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -9125,7 +9378,7 @@ index 5b856b6..16f694a 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -8853,7 +9208,7 @@ void copy_pending_depth(uint32_t dest, ResolvedTexture& r) {
+@@ -8853,7 +9346,7 @@ void copy_pending_depth(uint32_t dest, ResolvedTexture& r) {
    ++g.depth_copies;
    g.cmd->barriers(RenderBarrierStage::GRAPHICS, {RenderTextureBarrier(r.depth_src, RenderTextureLayout::DEPTH_WRITE),
                                                   RenderTextureBarrier(r.texture.get(), RenderTextureLayout::SHADER_READ)});
@@ -9134,7 +9387,7 @@ index 5b856b6..16f694a 100644
    g.bound_fb = nullptr;
    bind_target();
  }
-@@ -8920,16 +9275,18 @@ uint32_t depth_words_slot(uint32_t dest, ResolvedTexture& r, bool may_commit) {
+@@ -8920,16 +9413,18 @@ uint32_t depth_words_slot(uint32_t dest, ResolvedTexture& r, bool may_commit) {
    if (!ensure_words_pass()) return r.slot;
    const uint32_t ww = r.span == 0 ? r.w : g_scene_w, wh = r.span == 0 ? r.h : g_scene_h;  // the depth's size
    if (!r.words || r.words_w != ww || r.words_h != wh) {
@@ -9159,7 +9412,7 @@ index 5b856b6..16f694a 100644
    }
    if (r.words_src == r.texture.get() && r.words_span == r.span && r.words_content == r.content) return r.words_slot;
    if (r.words_src != r.texture.get()) {  // a new depth texture: a set for it (the old one may be in flight)
-@@ -9106,21 +9463,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9601,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -9188,7 +9441,7 @@ index 5b856b6..16f694a 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9139,9 +9496,18 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9139,9 +9634,18 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
      }
    } note_written{r};
    if (r.texture && r.span == 0 && (r.w != dw || r.h != dh || r.cube != cube) && !g.depth_sets.count(dest)) {
@@ -9209,7 +9462,7 @@ index 5b856b6..16f694a 100644
    }
    if (!r.texture) {
      if (cube) {
-@@ -9154,11 +9520,12 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9154,11 +9658,12 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
      } else {
        r.texture = g.device->createTexture(RenderTextureDesc::Texture2D(dw, dh, 1, kSceneFormat));
      }
@@ -9223,7 +9476,7 @@ index 5b856b6..16f694a 100644
      const uint32_t d1 = g32(dest + 32), d2 = g32(dest + 36);
      if (const uint32_t base = d1 & 0xFFFFF000u) g.resolved_base[base] = dest;
      REXKRNL_INFO("ORNATIVE resolve destination {:08X}: memory {:08X}, {}x{}{}", dest, d1 & 0xFFFFF000u, (d2 & 0x1FFF) + 1,
-@@ -9224,7 +9591,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9729,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -9232,7 +9485,7 @@ index 5b856b6..16f694a 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9748,8 @@ void close_open_query() {
+@@ -9381,6 +9886,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -9241,7 +9494,7 @@ index 5b856b6..16f694a 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9775,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9913,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.
