@@ -22,16 +22,18 @@ llevado a Android arm64: la `default.xex` de Xbox 360 traducida a C++ con
 
 - Ilustración a pantalla completa (16:9 en pantallas panorámicas, 4:3 en el resto) con la BSO
   del lanzador y siete botones: **Jugar**, **Logros**, **Opciones**, **Calidad gráfica**,
-  **Cargar drivers**, **Backup de partidas** y **Salir**. Todo se maneja con el mando (cruceta,
+  **Drivers**, **Backup de partidas** y **Salir**. Todo se maneja con el mando (cruceta,
   Ⓐ, Ⓑ, START = jugar).
 - El APK lleva el juego: la primera vez que se abre lo copia a la carpeta de la app (una barra
   de progreso, un minuto o dos) y ya está listo para jugar.
 - **Opciones** por secciones (Juego, Imagen, Controles, Rendimiento, Créditos), guardadas al
   momento en el mismo `outrun.toml` que el port de PC; L1/R1 cambian de sección.
-- **Cargar drivers** (solo Snapdragon): un driver de Vulkan propio para la GPU Adreno, como
-  Turnip (Mesa) o uno de Qualcomm más nuevo que el del móvil, en el formato de
+- **Drivers**: un driver de Vulkan propio para la GPU, en el formato de
   [libadrenotools](https://github.com/bylaws/libadrenotools): el `.zip` con `meta.json` (o la `.so`
-  sola), elegido con el explorador de archivos de Android. El juego lo usa al abrirse; **Eliminar
+  sola), elegido con el explorador de archivos de Android. Para Adreno (Snapdragon), Turnip (Mesa)
+  o uno de Qualcomm más nuevo que el del móvil; para Mali (MediaTek, Exynos, Tensor), PanVK (Mesa)
+  o [MaliSX2](https://github.com/bmdhacks/malisx2), los dos sobre el controlador `mali_kbase` que
+  traen los móviles. El juego lo usa al abrirse; **Eliminar
   driver** vuelve al del sistema. Si el driver no vale para la GPU, el juego usa el del sistema; si
   el juego se cierra con uno cargado, el aviso deja quitarlo. El registro dice qué driver se usó.
 - **Backup**: copia de tus partidas y ajustes en un `.zip` y restauración.
@@ -83,14 +85,14 @@ generado se guardan en el repositorio ni en la caché de Actions.
 | Ruta | Qué es |
 |---|---|
 | `tools/fetch_deps.sh` | Descarga el recomp (CaiusCodes, 0.9.3a), ReXGlue v0.9.0 y libadrenotools en commits fijos y aplica los parches del port de PC y los de Android |
-| `tools/patches/sdk-android.patch` | ReXGlue en Android: superficie `ANativeWindow`, fibras aarch64 sin `ucontext`, `SDL_main`, SDL3 compartido, rutas de la app, barreras de memoria de ARM en el código traducido (`sync`, `lwsync`, `eieio` e `isync` como `dmb`) y Vulkan con el driver de Cargar drivers |
+| `tools/patches/sdk-android.patch` | ReXGlue en Android: superficie `ANativeWindow`, fibras aarch64 sin `ucontext`, `SDL_main`, SDL3 compartido, rutas de la app, barreras de memoria de ARM en el código traducido (`sync`, `lwsync`, `eieio` e `isync` como `dmb`) y Vulkan con el driver elegido en Drivers |
 | `tools/patches/outrun-android.patch` | El recomp como `libmain.so`, carpetas de la app, fuente Roboto y el HUD Nítido del renderizador nativo |
-| `tools/patches/plume-android.patch` | Plume en GPU de móvil: borrados dentro del render pass (TBDR), caché de estado en la lista de comandos y Vulkan con el driver de Cargar drivers |
+| `tools/patches/plume-android.patch` | Plume en GPU de móvil: borrados dentro del render pass (TBDR), caché de estado en la lista de comandos y Vulkan con el driver elegido en Drivers |
 | `tools/descargar.sh`, `tools/preparar_juego.py` | Descargan el paquete de Drive y sacan la `default.xex` (con el extractor STFS del port de PC) |
 | `tools/codegen.sh` | Compila `rexglue` para el PC que compila y traduce la xex a C++ |
 | `tools/compilar_nativo.sh` | Compila con el NDK `libmain.so`, `librexruntime.so`, `librexgpu-xenos.so`, `libSDL3.so` (y Plume si hay DXC) y libadrenotools (`libferrari_driver.so` y sus enganches `libhook_impl.so` y `libmain_hook.so`) |
 | `tools/dxc_android.sh` | Compila DXC de Microsoft para Android (`libdxcompiler.so`), que Plume usa para los shaders |
-| `native/ferrari_android.cpp` | Mando táctil como un mando de Xbox más, vibración hacia la app y el driver de GPU de Cargar drivers |
+| `native/ferrari_android.cpp` | Mando táctil como un mando de Xbox más, vibración hacia la app y el driver de GPU elegido en Drivers |
 | `native/driver_gpu.cpp` | `libferrari_driver.so`: libadrenotools, que solo se abre si hay un driver elegido |
 | `native/libcxx_compat.h` | Lo de C++20 que la libc++ del NDK aún no trae (`clock_cast`, `jthread`, `from_chars`) |
 | `android/app` | Lanzador, opciones, drivers, backup, importación del paquete STFS y la partida (SDL3) |

@@ -53,7 +53,7 @@ public final class JuegoActivity extends SDLActivity {
         } catch (android.system.ErrnoException e) {
             android.util.Log.e("Ferrari", "setenv", e);
         }
-        // El driver de GPU elegido en Cargar drivers (o ninguno: el del sistema).
+        // El driver de GPU elegido en Drivers (o ninguno: el del sistema).
         try {
             Drivers.ponerEntorno(this);
         } catch (android.system.ErrnoException | RuntimeException e) {

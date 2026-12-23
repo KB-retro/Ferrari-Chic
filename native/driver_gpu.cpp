@@ -1,4 +1,4 @@
-// Ferrari-Chic: libferrari_driver.so, lo único que usa libadrenotools (lanzador > Cargar drivers).
+// Ferrari-Chic: libferrari_driver.so, lo único que usa libadrenotools (lanzador > Drivers).
 //
 // Va aparte de libmain.so a propósito: liblinkernsbypass (dentro de libadrenotools) tiene un
 // constructor que, al cargarse, desprotege y recorre el dlopen de Bionic para dar con el del

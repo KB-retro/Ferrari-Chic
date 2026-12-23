@@ -85,9 +85,9 @@ if [ ! -f "$SDK/.ferrari-parcheado" ]; then
   touch "$SDK/.ferrari-parcheado"
 fi
 
-# --- libadrenotools: drivers de GPU personalizados (lanzador > Cargar drivers) ---
-# Abre Vulkan con un driver de Adreno elegido por el usuario (Turnip de Mesa o uno de Qualcomm más
-# nuevo) en lugar del del sistema. BSD-2 (como liblinkernsbypass, su submódulo).
+# --- libadrenotools: drivers de GPU personalizados (lanzador > Drivers) ---
+# Abre Vulkan con un driver elegido por el usuario en lugar del del sistema (Adreno: Turnip de Mesa
+# o uno de Qualcomm más nuevo; Mali: PanVK de Mesa o MaliSX2). BSD-2 (como liblinkernsbypass, su submódulo).
 ADRENO="$TP/libadrenotools"
 fetch "$ADRENO" https://github.com/bylaws/libadrenotools 8fae8ce254dfc1344527e05301e43f37dea2df80
 retry git -C "$ADRENO" submodule update --init --depth 1

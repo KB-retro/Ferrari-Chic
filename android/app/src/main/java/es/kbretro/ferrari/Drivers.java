@@ -19,15 +19,21 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** Driver de GPU personalizado (sección «Cargar drivers»): un driver de Vulkan para las GPU Adreno de
- *  Snapdragon (Turnip de Mesa, o uno de Qualcomm más nuevo que el del móvil) en el formato de
- *  libadrenotools: un .zip con meta.json y la biblioteca (a veces con otras que necesita), o la .so
- *  sola. Va al almacenamiento interno (files/driver_gpu/: libadrenotools no carga uno de la memoria
+/** Driver de GPU personalizado (sección «Drivers»): un driver de Vulkan en el formato de
+ *  libadrenotools, un .zip con meta.json y la biblioteca (a veces con otras que necesita), o la .so
+ *  sola. Para Adreno (Snapdragon): Turnip de Mesa o uno de Qualcomm más nuevo que el del móvil; para
+ *  Mali (MediaTek, Exynos, Tensor): PanVK de Mesa o MaliSX2, los dos sobre el mali_kbase de serie.
+ *  libadrenotools lo carga sea cual sea la GPU: solo cambia el vulkan.*.so que pide el cargador de
+ *  Vulkan de Android (lo de Adreno, libgsl y /dev/kgsl-3d0, son otras opciones que no se usan).
+ *  Va al almacenamiento interno (files/driver_gpu/: libadrenotools no carga uno de la memoria
  *  compartida) y el juego abre Vulkan con él, para su presentador y para Plume
- *  (native/ferrari_android.cpp). Uno cargado a la vez; sin él, el driver del sistema. */
+ *  (native/ferrari_android.cpp); si no ve ninguna GPU (no es para esta), usa el del sistema. Uno
+ *  cargado a la vez; sin él, el driver del sistema. */
 final class Drivers {
     private Drivers() {}
 
@@ -46,9 +52,16 @@ final class Drivers {
             this.biblioteca = biblioteca;
         }
 
-        /** Nombre y versión, para enseñarlo y para el registro del juego. */
-        String titulo() { return version.isEmpty() || nombre.contains(version) ? nombre : nombre + " " + version; }
+        /** Nombre y versión, para enseñarlo y para el registro del juego. Sin la versión si el nombre
+         *  ya la lleva («Mesa-PanVK-26.3.0-devel-…» con «Mesa 26.3.0-devel (git-…)»). */
+        String titulo() {
+            if (version.isEmpty() || nombre.contains(version)) return nombre;
+            Matcher m = NUMERO.matcher(version);
+            return m.find() && nombre.contains(m.group()) ? nombre : nombre + " " + version;
+        }
     }
+
+    private static final Pattern NUMERO = Pattern.compile("\\d+\\.\\d+(\\.\\d+)?");
 
     static File carpeta(Context c) { return new File(c.getFilesDir(), "driver_gpu"); }
 
@@ -70,15 +83,25 @@ final class Drivers {
         }
     }
 
-    /** ¿Snapdragon (GPU Adreno)? Los drivers de libadrenotools son solo para esas GPU. */
-    static boolean esAdreno() {
-        if (Build.VERSION.SDK_INT >= 31) {
-            String f = Build.SOC_MANUFACTURER;
-            if (f != null && !f.isEmpty() && !Build.UNKNOWN.equals(f)) {
-                return f.equalsIgnoreCase("QTI") || f.toLowerCase(Locale.ROOT).contains("qualcomm");
-            }
+    /** La GPU, solo para decir qué drivers le valen: «Adreno», «Mali» o null si no se sabe. Por el
+     *  dispositivo de su controlador (el que abre su driver de Vulkan), y si no, por el fabricante
+     *  del chip. No limita nada: el driver se carga igual en cualquier GPU. */
+    static String gpu() {
+        if (new File("/dev/kgsl-3d0").exists()) return "Adreno";
+        if (new File("/dev/mali0").exists()) return "Mali";
+        String f = Build.VERSION.SDK_INT >= 31 && Build.SOC_MANUFACTURER != null ? Build.SOC_MANUFACTURER : "";
+        if (f.equalsIgnoreCase("QTI") || f.toLowerCase(Locale.ROOT).contains("qualcomm")
+                || (Build.HARDWARE + " " + Build.BOARD).toLowerCase(Locale.ROOT).contains("qcom")) {
+            return "Adreno";
         }
-        return (Build.HARDWARE + " " + Build.BOARD).toLowerCase(Locale.ROOT).contains("qcom");
+        return null;
+    }
+
+    /** Los drivers conocidos para esa GPU, o null. */
+    static String sugerencia(String gpu) {
+        if ("Adreno".equals(gpu)) return "Turnip (Mesa) o uno de Qualcomm más nuevo";
+        if ("Mali".equals(gpu)) return "PanVK (Mesa) o MaliSX2";
+        return null;
     }
 
     /** El chip, para enseñarlo (p. ej. SM8750 en un Snapdragon 8 Elite). */

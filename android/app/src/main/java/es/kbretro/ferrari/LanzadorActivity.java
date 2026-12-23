@@ -34,12 +34,12 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /** Pantalla de inicio: la ilustración, la BSO y los botones (Jugar, Logros, Opciones, Calidad
- *  gráfica, Cargar drivers, Backup y Salir). Todo se maneja también con el mando. */
+ *  gráfica, Drivers, Backup y Salir). Todo se maneja también con el mando. */
 public final class LanzadorActivity extends Activity {
     private static final int ELEGIR_PAQUETE = 1;
     private static final String[] ICONOS = { "icono_jugar", "icono_logros", "icono_opciones", "icono_graficos",
             "icono_drivers", "icono_backup", "icono_salir" };
-    private static final String[] NOMBRES = { "Jugar", "Logros", "Opciones", "Calidad gráfica", "Cargar drivers",
+    private static final String[] NOMBRES = { "Jugar", "Logros", "Opciones", "Calidad gráfica", "Drivers",
             "Backup de partidas", "Salir" };
 
     private MediaPlayer bso;

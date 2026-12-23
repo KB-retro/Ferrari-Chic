@@ -18,8 +18,8 @@ import android.widget.Toast;
 
 import java.io.IOException;
 
-/** Cargar drivers: un driver de GPU personalizado para Snapdragon (Turnip, o uno de Qualcomm más
- *  nuevo), elegido con el explorador de archivos de Android, o quitar el que haya para volver al
+/** Drivers: un driver de GPU personalizado (Adreno: Turnip o uno de Qualcomm más nuevo; Mali: PanVK
+ *  o MaliSX2), elegido con el explorador de archivos de Android, o quitar el que haya para volver al
  *  del sistema. El juego lo usa la próxima vez que se abre (Drivers, native/ferrari_android.cpp). */
 public final class DriversActivity extends Activity {
     private static final int CARGAR = 1;
@@ -45,13 +45,14 @@ public final class DriversActivity extends Activity {
         panel.setBackground(Estilo.panel(this));
         int p = Estilo.dp(this, 20);
         panel.setPadding(p, p, p, p);
-        TextView titulo = Estilo.texto(this, "Cargar drivers", 22, Estilo.TEXTO, true);
+        TextView titulo = Estilo.texto(this, "Drivers", 22, Estilo.TEXTO, true);
         titulo.setShadowLayer(8, 0, 0, Estilo.MAGENTA);
         panel.addView(titulo);
         info = Estilo.texto(this, "", 14, Estilo.TENUE, false);
         info.setGravity(Gravity.CENTER);
         info.setPadding(0, p / 2, 0, p / 2);
-        panel.addView(info);
+        // Del ancho de la nota: la descripción de un driver puede ser larga.
+        panel.addView(info, new LinearLayout.LayoutParams(Estilo.dp(this, 340), -2));
         cargar = Estilo.boton(this, "Cargar driver (.zip)", true);
         cargar.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), CARGAR));
@@ -64,9 +65,9 @@ public final class DriversActivity extends Activity {
             lp.topMargin = Estilo.dp(this, 10);
             panel.addView(x, lp);
         }
-        TextView nota = Estilo.texto(this, "Drivers de Vulkan para Adreno (Snapdragon) en formato libadrenotools: "
-                + ".zip con meta.json, o la .so. Se usa al abrir el juego; si va mal, elimínalo aquí.",
-                12, Estilo.TENUE, false);
+        TextView nota = Estilo.texto(this, "Drivers de Vulkan en formato libadrenotools (.zip con meta.json, "
+                + "o la .so), para Adreno o Mali. Se usa al abrir el juego; si no vale para tu GPU, el juego usa "
+                + "el del sistema, y si va mal, elimínalo aquí.", 12, Estilo.TENUE, false);
         nota.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams lpNota = new LinearLayout.LayoutParams(Estilo.dp(this, 340), -2);
         lpNota.topMargin = Estilo.dp(this, 14);
@@ -88,19 +89,22 @@ public final class DriversActivity extends Activity {
 
     private void resumen() {
         Drivers.Info d = Drivers.actual(this);
-        boolean adreno = Drivers.esAdreno();
-        StringBuilder s = new StringBuilder("Chip: ").append(Drivers.chip()).append('\n');
+        String gpu = Drivers.gpu();
+        StringBuilder s = new StringBuilder("Chip: ").append(Drivers.chip());
+        if (gpu != null) s.append(" · GPU ").append(gpu);
+        s.append('\n');
         if (d == null) {
             s.append("Driver: el del sistema");
+            String para = Drivers.sugerencia(gpu);
+            if (para != null) s.append("\n\nPara tu ").append(gpu).append(": ").append(para).append('.');
         } else {
             s.append("Driver: ").append(d.titulo());
             if (!d.autor.isEmpty()) s.append(" · ").append(d.autor);
             if (!d.descripcion.isEmpty()) s.append('\n').append(d.descripcion);
         }
-        if (!adreno) s.append("\n\nTu GPU no es Adreno: estos drivers solo sirven en móviles con Snapdragon.");
         info.setText(s);
         info.setTextColor(d == null ? Estilo.TENUE : Estilo.TEXTO);
-        activar(cargar, adreno && !instalando);
+        activar(cargar, !instalando);
         activar(eliminar, d != null && !instalando);
     }
 

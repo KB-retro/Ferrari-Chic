@@ -9,7 +9,7 @@
 //   (filtro de imagen, FPS), igual que ese menú; pc-settings.toml lo escribe la
 //   app y la sesión del menú lo vuelve a leer.
 // - Plume (el renderizador nativo del port de PC) es el único renderizador.
-// - Driver de GPU personalizado (lanzador > Cargar drivers): Vulkan se abre con
+// - Driver de GPU personalizado (lanzador > Drivers): Vulkan se abre con
 //   libadrenotools y el driver elegido, para el presentador del SDK y para Plume.
 
 #include <jni.h>
@@ -205,8 +205,9 @@ extern "C" void rex_set_paused(bool paused);
 extern "C" void rex_vulkan_set_loader_override(void* (*open)());
 
 namespace ferrari {
-// ¿Ve el driver alguna GPU? Uno que no es para esta Adreno (un Turnip sin soporte para ella) no ve
-// ninguna, y el juego no arrancaría: entonces se usa el del sistema. `gpu`: el nombre que da.
+// ¿Ve el driver alguna GPU? Uno que no es para esta (un Turnip en una Mali, un PanVK en una Adreno,
+// o uno sin soporte para ese modelo) no ve ninguna, y el juego no arrancaría: entonces se usa el del
+// sistema. `gpu`: el nombre que da.
 bool DriverVeGpu(void* lib, std::string& gpu) {
   const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
   const auto crear = gipa ? reinterpret_cast<PFN_vkCreateInstance>(gipa(nullptr, "vkCreateInstance")) : nullptr;
@@ -236,12 +237,13 @@ bool DriverVeGpu(void* lib, std::string& gpu) {
   return n > 0 && dev != VK_NULL_HANDLE;
 }
 
-// Driver de GPU personalizado (lanzador > Cargar drivers; Drivers.java). La app deja en el entorno,
+// Driver de GPU personalizado (lanzador > Drivers; Drivers.java). La app deja en el entorno,
 // antes de arrancar el juego: FERRARI_DRIVER_DIR (la carpeta del driver en el almacenamiento interno,
 // con «/» al final), FERRARI_DRIVER_LIB (su biblioteca), FERRARI_DRIVER_NOMBRE (para el registro) y
 // FERRARI_HOOK_DIR (nativeLibraryDir, con las bibliotecas de enganche de libadrenotools:
 // libhook_impl.so y libmain_hook.so). libadrenotools abre una copia del cargador de Vulkan del
-// sistema que carga ese driver en lugar del de Adreno. libadrenotools está en libferrari_driver.so
+// sistema que carga ese driver en lugar del vulkan.*.so del móvil (Adreno, Mali o la que sea: esa
+// parte de libadrenotools no depende de la GPU). libadrenotools está en libferrari_driver.so
 // (native/driver_gpu.cpp), que solo se abre aquí. Una sola vez; si no se puede, el del sistema.
 void* AbrirVulkan() {
   static void* lib = nullptr;

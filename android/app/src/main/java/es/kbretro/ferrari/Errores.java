@@ -112,7 +112,7 @@ final class Errores {
         final Drivers.Info driver = Drivers.actual(a);
         if (driver != null) {
             resumen = "Con el driver de GPU " + driver.titulo() + " cargado: si el juego se cierra con él, "
-                    + "quítalo (botón «Quitar driver» o Cargar drivers).\n\n" + resumen;
+                    + "quítalo (botón «Quitar driver» o en Drivers).\n\n" + resumen;
         }
         TextView t = Estilo.texto(a, "La última partida se cerró de golpe.\n\n" + resumen, 13, Estilo.TEXTO, false);
         t.setTextIsSelectable(true);
@@ -200,7 +200,7 @@ final class Errores {
                     + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), "
                     + (android.os.Build.VERSION.SDK_INT >= 31 ? android.os.Build.SOC_MODEL : android.os.Build.HARDWARE) + "\n");
             Drivers.Info driver = Drivers.actual(c);
-            w.write("Driver de GPU: " + (driver == null ? "el del sistema" : driver.titulo() + " (Cargar drivers)") + "\n\n");
+            w.write("Driver de GPU: " + (driver == null ? "el del sistema" : driver.titulo() + " (Drivers)") + "\n\n");
             if (fJava != null) w.write("==== Fallo de Java ====\n" + fJava + "\n\n");
             final int max = completo ? 20000 : 400;
             for (File f : registros(Ajustes.carpeta(c), desde)) {

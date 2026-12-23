@@ -61,7 +61,7 @@ done
   || mal "libmain.so sin el puente con la app (Nativo.ajustar)"
 grep -a -q "ORNATIVE scene" "$LIBS/libmain.so" || mal "libmain.so sin el renderizador nativo (Plume)"
 grep -a -q "Driver de GPU: no se pudo cargar" "$LIBS/libmain.so" \
-  || mal "libmain.so sin el cargador de drivers de GPU personalizados (Cargar drivers)"
+  || mal "libmain.so sin el cargador de drivers de GPU personalizados (Drivers)"
 # libadrenotools solo en libferrari_driver.so (se abre si hay un driver elegido), nunca en libmain.so:
 # su liblinkernsbypass toca el enlazador al cargarse.
 "$BIN/llvm-nm" -D --defined-only "$LIBS/libferrari_driver.so" 2>/dev/null | grep -q " ferrari_abrir_driver$" \
