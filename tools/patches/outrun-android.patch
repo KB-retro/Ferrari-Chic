@@ -8032,7 +8032,7 @@ index e53d052..a350ded 100644
  void SavePreferences(const std::filesystem::path& path, const Preferences& preferences);
  }
 diff --git a/src/native_gpu.cpp b/src/native_gpu.cpp
-index 5b856b6..dc1c327 100644
+index 5b856b6..5de57f7 100644
 --- a/src/native_gpu.cpp
 +++ b/src/native_gpu.cpp
 @@ -68,6 +68,7 @@
@@ -8292,7 +8292,7 @@ index 5b856b6..dc1c327 100644
    VkBufferImageCopy regions[2]{};
    for (VkBufferImageCopy& r : regions) {
      r.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-@@ -2567,6 +2690,35 @@ bool ensure_device() {
+@@ -2567,6 +2690,40 @@ bool ensure_device() {
        kDepthFormat = RenderFormat::D32_FLOAT_S8_UINT;
        REXKRNL_INFO("ORNATIVE no D24S8 depth target on this Vulkan device: D32_FLOAT_S8 instead");
      }
@@ -8306,13 +8306,18 @@ index 5b856b6..dc1c327 100644
 +    // kTextureSlots sampled images a stage), for the log.
 +    {
 +      const auto* vdev = static_cast<VulkanDevice*>(g.device.get());
++      VkPhysicalDeviceDriverProperties dp{};  // (which driver: the system's, or one the app loaded)
++      dp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
 +      VkPhysicalDeviceDescriptorIndexingProperties di{};
 +      di.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
++      di.pNext = &dp;
 +      VkPhysicalDeviceProperties2 p2{};
 +      p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 +      p2.pNext = &di;
 +      if (vdev->physicalDeviceProperties.apiVersion >= VK_API_VERSION_1_2) {
 +        vkGetPhysicalDeviceProperties2(vdev->physicalDevice, &p2);
++        REXKRNL_INFO("ORNATIVE GPU {}: driver {} ({})", vdev->physicalDeviceProperties.deviceName,
++                     dp.driverName, dp.driverInfo);
 +        REXKRNL_INFO("ORNATIVE Vulkan {}.{}.{}, driver {:08X}: update-after-bind sampled images {} a stage, {} a set; "
 +                     "samplers {} a stage, {} a set; {} resources a stage, {} descriptors in all pools "
 +                     "(used: {} texture slots in sets 0-2, {} samplers)",
@@ -8328,7 +8333,7 @@ index 5b856b6..dc1c327 100644
    } else {
  #if !OUTRUN_D3D12
      return fail("the SDK presenter is not Vulkan");
-@@ -2599,6 +2751,8 @@ bool ensure_device() {
+@@ -2599,6 +2756,8 @@ bool ensure_device() {
                   : REXCVAR_GET(gpu_native_vk_deferred_present) ? "deferred present at Swap (game thread)"
                                                                : "waited for, copied and presented at Swap (game thread)");
    g_scene_scale = uint32_t(std::clamp(outrun::ActiveRenderScale(), 1, 3));
@@ -8337,7 +8342,7 @@ index 5b856b6..dc1c327 100644
    {
      // The game's own frame size, not the video mode's. 0x820EC590 asks XGetVideoMode and
      // looks the display size up in its mode table at 0x82596CA0 (19 entries of 264 bytes:
-@@ -2616,10 +2770,10 @@ bool ensure_device() {
+@@ -2616,10 +2775,10 @@ bool ensure_device() {
      }
      // The table holds 640x480, 640x576, 720x480, 1024x768 and 1280x720 only, so any
      // other video mode (1920x1080, 2560x1440, 3840x2160...) draws 1280x720.
@@ -8352,7 +8357,7 @@ index 5b856b6..dc1c327 100644
    }
    if (!setup_presenter_output()) {
      g.out = {};
-@@ -2643,7 +2797,7 @@ bool ensure_device() {
+@@ -2643,7 +2802,7 @@ bool ensure_device() {
    tb.begin();
    tb.addTexture(0, kTextureSlots);
    tb.end(true, kTextureSlots);
@@ -8361,7 +8366,7 @@ index 5b856b6..dc1c327 100644
    lb.addDescriptorSet(tb);
    lb.addDescriptorSet(tb);
    lb.addDescriptorSet(tb);
-@@ -2651,7 +2805,7 @@ bool ensure_device() {
+@@ -2651,7 +2810,7 @@ bool ensure_device() {
    sb.begin();
    sb.addSampler(0, kSamplerSlots);
    sb.end(true, kSamplerSlots);
@@ -8370,7 +8375,7 @@ index 5b856b6..dc1c327 100644
    lb.addDescriptorSet(sb);
    if (g_vulkan) {
      // XenosRecomp's Vulkan shaders read their constants through three buffer
-@@ -2671,7 +2825,10 @@ bool ensure_device() {
+@@ -2671,7 +2830,10 @@ bool ensure_device() {
    sd.mipmapMode = RenderMipmapMode::LINEAR;
    sd.addressU = sd.addressV = sd.addressW = RenderTextureAddressMode::CLAMP;
    g.default_sampler = g.device->createSampler(sd);
@@ -8382,7 +8387,7 @@ index 5b856b6..dc1c327 100644
  
    // GPU time per frame (Direct3D 12 only: Vulkan timestamps would need resetting before each use).
    if (!g_vulkan) g.timestamps = g.device->createQueryPool(3 * kFrames);  // per slot: start, end; then constants-copy starts
-@@ -2712,7 +2869,10 @@ bool ensure_device() {
+@@ -2712,7 +2874,10 @@ bool ensure_device() {
      g.queue->waitForCommandFence(g.fence);
      g.upload_used = 0;
    }
@@ -8394,7 +8399,7 @@ index 5b856b6..dc1c327 100644
    {
      g.white_cube = g.device->createTexture(RenderTextureDesc::Texture(RenderTextureDimension::TEXTURE_2D, 1, 1, 1, 1, 6,
                                                                        RenderFormat::R8G8B8A8_UNORM, RenderTextureFlag::CUBE));
-@@ -2735,7 +2895,7 @@ bool ensure_device() {
+@@ -2735,7 +2900,7 @@ bool ensure_device() {
      g.queue->waitForCommandFence(g.fence);
      g.upload_used = 0;
      g.white_cube_slot = alloc_texture_slot();
@@ -8403,7 +8408,7 @@ index 5b856b6..dc1c327 100644
    }
  
    REXKRNL_INFO("ORNATIVE {} device up, frames go to the SDK presenter", g_vulkan ? "Vulkan" : "D3D12");
-@@ -2755,6 +2915,24 @@ RenderSampleCounts pick_msaa() {
+@@ -2755,6 +2920,24 @@ RenderSampleCounts pick_msaa() {
    return RenderSampleCount::COUNT_1;
  }
  
@@ -8428,7 +8433,7 @@ index 5b856b6..dc1c327 100644
  // The colour target of a guest colour surface (made when first needed).
  Native::ColorTarget& color_target(uint32_t rt) {
    Native::ColorTarget& t = g.color_targets[rt];
-@@ -2762,6 +2940,7 @@ Native::ColorTarget& color_target(uint32_t rt) {
+@@ -2762,6 +2945,7 @@ Native::ColorTarget& color_target(uint32_t rt) {
      t.color = g.device->createTexture(RenderTextureDesc::ColorTarget(g_scene_w, g_scene_h, kSceneFormat));
      const RenderTexture* c = t.color.get();
      t.fb = g.device->createFramebuffer(RenderFramebufferDesc(&c, 1));
@@ -8436,7 +8441,7 @@ index 5b856b6..dc1c327 100644
    }
    return t;
  }
-@@ -2779,8 +2958,8 @@ void set_size_for(uint32_t rt, uint32_t depth, uint32_t& w, uint32_t& h) {
+@@ -2779,8 +2963,8 @@ void set_size_for(uint32_t rt, uint32_t depth, uint32_t& w, uint32_t& h) {
    const uint32_t d = g32(depth + 36);
    const uint32_t sw = ((d >> 18) & 0x3FFF) + 1, sh = ((d >> 3) & 0x7FFF) + 1;
    if (sw > 4096 || sh > 4096) return;
@@ -8447,7 +8452,7 @@ index 5b856b6..dc1c327 100644
  }
  
  // A colour and depth target set of this size and sample count, made the bound
-@@ -2794,6 +2973,7 @@ void create_scene_targets(const RenderMultisampling& msaa, uint32_t rt, uint32_t
+@@ -2794,6 +2978,7 @@ void create_scene_targets(const RenderMultisampling& msaa, uint32_t rt, uint32_t
    } else {
      g.scene = g.device->createTexture(RenderTextureDesc::ColorTarget(w, h, kSceneFormat, msaa));
      g.scene_color = g.scene.get();
@@ -8455,7 +8460,7 @@ index 5b856b6..dc1c327 100644
    }
    g.scene_tw = w;
    g.scene_th = h;
-@@ -3638,7 +3818,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
+@@ -3638,7 +3823,8 @@ void block_colour(const uint8_t* block, int& r, int& g, int& b) {
  // Linux: the key's name in a bold face from the system fonts, with stb_truetype
  // (as GDI's DrawText does on Windows: em height, centred, grey anti-aliasing).
  std::vector<uint8_t> load_key_font() {
@@ -8465,7 +8470,7 @@ index 5b856b6..dc1c327 100644
                             "/usr/share/fonts/TTF/NotoSans-Bold.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                             "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                             "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-@@ -4082,11 +4263,28 @@ bool decode_base(const uint32_t* f, uint32_t addr, std::vector<uint8_t>& rgba, u
+@@ -4082,11 +4268,28 @@ bool decode_base(const uint32_t* f, uint32_t addr, std::vector<uint8_t>& rgba, u
    return decode_texture_seh(addr, fmt, endian, tiled, w, h, std::max(pitch, w), swizzle, rgba.data(), w * 4, ox, oy);
  }
  
@@ -8498,7 +8503,7 @@ index 5b856b6..dc1c327 100644
    const uint32_t W = w * k, H = h * k;
    std::vector<float> pre(size_t(w) * h * 4);
    for (size_t i = 0; i < size_t(w) * h; ++i) {
-@@ -4094,6 +4292,12 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+@@ -4094,6 +4297,12 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
      for (int c = 0; c < 3; ++c) pre[i * 4 + c] = src[i * 4 + c] / 255.0f * a;
      pre[i * 4 + 3] = a;
    }
@@ -8511,7 +8516,7 @@ index 5b856b6..dc1c327 100644
    struct Taps { int i[4]; float w[4]; };
    auto taps = [k](uint32_t n, uint32_t N) {
      std::vector<Taps> t(N);
-@@ -4112,7 +4316,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+@@ -4112,7 +4321,7 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
      return t;
    };
    const std::vector<Taps> tx = taps(w, W), ty = taps(h, H);
@@ -8520,7 +8525,7 @@ index 5b856b6..dc1c327 100644
    for (uint32_t y = 0; y < h; ++y)
      for (uint32_t x = 0; x < W; ++x)
        for (int c = 0; c < 4; ++c) {
-@@ -4120,69 +4324,205 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
+@@ -4120,69 +4329,205 @@ std::vector<uint8_t> enlarge(const std::vector<uint8_t>& src, uint32_t w, uint32
          for (int j = 0; j < 4; ++j) v += tx[x].w[j] * pre[(size_t(y) * w + tx[x].i[j]) * 4 + c];
          row[(size_t(y) * W + x) * 4 + c] = v;
        }
@@ -8765,7 +8770,7 @@ index 5b856b6..dc1c327 100644
    return out;
  }
  
-@@ -4237,6 +4577,17 @@ struct Made {
+@@ -4237,6 +4582,17 @@ struct Made {
  std::mutex g_cache_mutex;
  std::unordered_map<uint64_t, std::shared_ptr<const Made>> g_cache;
  std::unordered_set<uint64_t> g_building;
@@ -8783,7 +8788,7 @@ index 5b856b6..dc1c327 100644
  
  uint64_t cache_key(uint64_t hash, int mode) { return hash ^ (uint64_t(mode) << 60); }
  
-@@ -4246,14 +4597,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
+@@ -4246,14 +4602,14 @@ std::shared_ptr<const Made> cached(uint64_t hash, int mode) {
    return it != g_cache.end() ? it->second : nullptr;
  }
  
@@ -8801,7 +8806,7 @@ index 5b856b6..dc1c327 100644
          if (!(r.flags & kRace)) continue;
          for (uint32_t y = r.y; y < std::min(r.y + r.h, h); ++y)
            for (uint32_t x = r.x; x < std::min(r.x + r.w, w); ++x) std::memset(&base[(size_t(y) * w + x) * 4], 0, 4);
-@@ -4261,40 +4612,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4261,40 +4617,83 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
        made->rgba = std::move(base);
        made->w = w;
        made->h = h;
@@ -8916,7 +8921,7 @@ index 5b856b6..dc1c327 100644
            const uint32_t x0 = std::min(r.x * k, made->w), y0 = std::min(r.y * k, made->h);
            const uint32_t x1 = std::min((r.x + r.w) * k, made->w), y1 = std::min((r.y + r.h) * k, made->h);
            // Brightness (over black), blurred by 0.3 texel so the 18 x 21 texel
-@@ -4340,28 +4734,54 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
+@@ -4340,28 +4739,54 @@ void build(const Texture& e, std::array<uint32_t, 6> f, uint32_t addr, int mode)
          }
        }
      }
@@ -8979,7 +8984,7 @@ index 5b856b6..dc1c327 100644
          while (std::max(made->w, made->h) >> levels) ++levels;
        fill_rgba_levels(p, made->rgba, made->w, made->h, levels);
        p.hud_mode = int8_t(m);
-@@ -4369,10 +4789,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
+@@ -4369,10 +4794,14 @@ bool prepare(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_t content, P
      }
      pending = true;
      std::lock_guard<std::mutex> lock(g_cache_mutex);
@@ -8996,7 +9001,7 @@ index 5b856b6..dc1c327 100644
      }
    }
    prepare_texture(f, addr, tex, p);
-@@ -4391,20 +4815,30 @@ void prepare_texture_hud(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_
+@@ -4391,20 +4820,30 @@ void prepare_texture_hud(const uint32_t* f, uint32_t addr, uint32_t tex, uint64_
  // Game thread, at the start of a draw (may flush the upload ring): creates the
  // host texture and records the copies of its levels.
  // Descriptor slots: a slot freed by a re-uploaded or evicted texture is reused
@@ -9035,7 +9040,7 @@ index 5b856b6..dc1c327 100644
    }
    return 0;
  }
-@@ -4431,6 +4865,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
+@@ -4431,6 +4870,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
      t.view = t.texture->createTextureView(vd);
    }
    t.slot = alloc_texture_slot();
@@ -9043,7 +9048,7 @@ index 5b856b6..dc1c327 100644
    g.cmd->barriers(RenderBarrierStage::COPY, RenderTextureBarrier(t.texture.get(), RenderTextureLayout::COPY_DEST));
    for (uint32_t l = 0; l < p.levels.size(); ++l) {
      const auto& lv = p.levels[l];
-@@ -4443,7 +4878,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
+@@ -4443,7 +4883,7 @@ uint32_t commit_texture(ResolvedTexture& t, const PreparedTexture& p) {
                                                                          lv.row_pitch / p.block_bytes * p.block, off));
    }
    g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(t.texture.get(), RenderTextureLayout::SHADER_READ));
@@ -9052,7 +9057,7 @@ index 5b856b6..dc1c327 100644
    return t.slot;
  }
  
-@@ -4504,6 +4939,8 @@ void apply_pending_restore();
+@@ -4504,6 +4944,8 @@ void apply_pending_restore();
  // components follow the constant selectors (0 / 1) of tex's fetch swizzle.
  // The colour channels keep the host order (the resolve holds the picture).
  uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
@@ -9061,7 +9066,7 @@ index 5b856b6..dc1c327 100644
    if (!r.texture || r.span != 0 || r.cube || r.is_depth || g.depth_sets.count(tex)) return r.slot;
    const uint16_t sw = uint16_t((g32(tex + 40) >> 1) & 0xFFF);
    bool constant = false;
-@@ -4519,14 +4956,22 @@ uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
+@@ -4519,14 +4961,22 @@ uint32_t resolved_slot(uint32_t tex, ResolvedTexture& r) {
      }
      v.first = r.texture->createTextureView(vd);
      v.second = alloc_texture_slot();
@@ -9085,7 +9090,7 @@ index 5b856b6..dc1c327 100644
    if (const auto r = g.resolved.find(tex); r != g.resolved.end()) return &r->second;
    if (const auto rb = g.resolved_base.find(g32(tex + 32) & 0xFFFFF000u); rb != g.resolved_base.end())
      if (const auto r = g.resolved.find(rb->second); r != g.resolved.end() && r->second.texture) return &r->second;
-@@ -4535,7 +4980,18 @@ const ResolvedTexture* resolved_for(uint32_t tex) {
+@@ -4535,7 +4985,18 @@ const ResolvedTexture* resolved_for(uint32_t tex) {
  
  uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    if (!tex) return 0;
@@ -9105,7 +9110,7 @@ index 5b856b6..dc1c327 100644
    if (r != g.resolved.end()) {
      if (r->second.depth_pending && may_commit) {
        r->second.depth_used_frame = g.frames + 1;
-@@ -4545,7 +5001,8 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+@@ -4545,7 +5006,8 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    }
    uint32_t f[6];
    for (int i = 0; i < 6; ++i) f[i] = g32(tex + 28 + i * 4);
@@ -9115,7 +9120,7 @@ index 5b856b6..dc1c327 100644
      const auto rr = g.resolved.find(rb->second);
      if (rr != g.resolved.end() && rr->second.texture) {
        // A depth resolve read through a k_8_8_8_8 texture: its D24S8 words.
-@@ -4562,7 +5019,7 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+@@ -4562,7 +5024,7 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    }
    // The menu atlas, when a controller comes or goes: its icons again.
    if (t.texture && t.keyboard >= 0 && may_commit && (t.keyboard == 1) == outrun::pointer::controllerConnected.load()) {
@@ -9124,7 +9129,7 @@ index 5b856b6..dc1c327 100644
      PreparedTexture p;
      prepare_texture_hud(f, t.addr, tex, t.content, p);
      return commit_texture(t, p);
-@@ -4570,24 +5027,27 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
+@@ -4570,24 +5032,27 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
    // A HUD texture, when Settings > HUD changes: made again for the new mode.
    if (t.texture && t.hud_mode >= 0 && may_commit &&
        (t.hud_mode != hud::mode() || (t.hud_pending && hud::cached(t.content, t.hud_mode)))) {
@@ -9156,7 +9161,7 @@ index 5b856b6..dc1c327 100644
    if (t.texture || t.slot == UINT32_MAX || !may_commit) return t.texture ? t.slot : 0;
    struct Timer {
      double t0 = now_ms();
-@@ -4748,7 +5208,7 @@ uint32_t sampler_slot(uint32_t dev, uint32_t sampler, uint32_t tex) {
+@@ -4748,7 +5213,7 @@ uint32_t sampler_slot(uint32_t dev, uint32_t sampler, uint32_t tex) {
    sd.borderColor = border == 1 ? RenderBorderColor::OPAQUE_WHITE : RenderBorderColor::TRANSPARENT_BLACK;
    g.sampler_objects.push_back(g.device->createSampler(sd));
    const uint32_t slot = uint32_t(g.sampler_objects.size());  // slot 0 = default
@@ -9165,7 +9170,7 @@ index 5b856b6..dc1c327 100644
    g.sampler_slots[key] = slot;
    return slot;
  }
-@@ -5059,7 +5519,14 @@ void bind_target() {
+@@ -5059,7 +5524,14 @@ void bind_target() {
    g.bound_h = g_scene_h;
  }
  
@@ -9180,7 +9185,7 @@ index 5b856b6..dc1c327 100644
    take_shader_ops();  // (every draw calls this before looking up its shaders)
    if (g.recording) return;
    if (g.frames == 300 || g.frames == 3600) {
-@@ -5111,6 +5578,7 @@ void begin_frame() {
+@@ -5111,6 +5583,7 @@ void begin_frame() {
      for (auto& [dest, r] : g.resolved) {  // full-size depth resolves: made again from the new targets
        if (!g.depth_sets.count(dest) || !r.texture || r.span != 0) continue;
        g.retired_textures.push_back({g.frames, std::move(r.texture), r.slot});
@@ -9188,7 +9193,7 @@ index 5b856b6..dc1c327 100644
        r.depth_pending = false;
        r.depth_src = nullptr;
      }
-@@ -5139,7 +5607,7 @@ void begin_frame() {
+@@ -5139,7 +5612,7 @@ void begin_frame() {
      size_t n = 0;
      for (auto& [key, t] : g.textures_by_fetch) {
        if (!t.texture) continue;
@@ -9197,7 +9202,7 @@ index 5b856b6..dc1c327 100644
        ++n;
      }
      g.textures_by_fetch.clear();  // (a texture still on the worker is dropped with its job)
-@@ -5176,10 +5644,10 @@ void set_common_state(uint32_t dev) {
+@@ -5176,10 +5649,10 @@ void set_common_state(uint32_t dev) {
    // command list (re-setting them every draw reset all root bindings).
    if (!g.layout_bound) {
      g.cmd->setGraphicsPipelineLayout(g.layout.get());
@@ -9212,7 +9217,7 @@ index 5b856b6..dc1c327 100644
      g.layout_bound = true;
    }
    const uint32_t vp = dev + kDevViewport;
-@@ -5191,7 +5659,7 @@ void set_common_state(uint32_t dev) {
+@@ -5191,7 +5664,7 @@ void set_common_state(uint32_t dev) {
    if (f[2] <= 0 || f[3] <= 0 || (g32(dev + 10572) & 0x3F) == 0) {
      f[0] = f[1] = 0; f[2] = float(kGuestW); f[3] = float(kGuestH); f[4] = 0; f[5] = 1;
    }
@@ -9221,7 +9226,7 @@ index 5b856b6..dc1c327 100644
    // Perfect Dark sets an inverted depth range (MinZ 1, MaxZ 0: reversed depth,
    // cleared to 0 and tested GREATER_EQUAL); GoldenEye's "MaxZ 1 if not above
    // MinZ" flattened all its depth to 1. Kept as given, within [0, 1].
-@@ -5206,8 +5674,9 @@ void set_common_state(uint32_t dev) {
+@@ -5206,8 +5679,9 @@ void set_common_state(uint32_t dev) {
      const uint32_t tl = g32(dev + kDevWindowScissorTL), br = g32(dev + kDevWindowScissorBR);
      const int32_t l = tl & 0x7FFF, t = (tl >> 16) & 0x7FFF, r = br & 0x7FFF, b = (br >> 16) & 0x7FFF;
      if (r > l && b > t) {
@@ -9233,7 +9238,7 @@ index 5b856b6..dc1c327 100644
      }
      g.cmd->setScissors(&scissor, 1);
    }
-@@ -5529,7 +5998,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
+@@ -5529,7 +6003,7 @@ RenderGraphicsPipelineDesc describe_pipeline(const PipeRecord& r, RenderShader*
    d.cullMode = culled == 0 ? RenderCullMode::NONE
                 : (culled == 1) != ccw_front ? RenderCullMode::FRONT : RenderCullMode::BACK;
    d.depthBias = r.depth_bias;
@@ -9242,7 +9247,7 @@ index 5b856b6..dc1c327 100644
    d.renderTargetCount = 1;
    d.depthTargetFormat = r.scene ? kDepthFormat : RenderFormat::UNKNOWN;
    d.inputSlots = &slot;
-@@ -6067,6 +6536,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6067,6 +6541,32 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
    // Textures first (their uploads may flush the ring), then room for this
    // draw's vertices, indices and constants in one go.
    for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
@@ -9275,7 +9280,7 @@ index 5b856b6..dc1c327 100644
    // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
    // (content hash, texture coordinates, screen box): the table's source.
    if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
-@@ -6117,7 +6612,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6117,7 +6617,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
               (uint64_t(el.usage) << 8 | el.index | uint64_t(uint8_t(el.exp)) << 16 | uint64_t(el.swizzle) << 24) *
                   0xC2B2AE3D27D4EB4Full;
    layout ^= (uint64_t(lo) << 32 | vcount) * 0x9E3779B97F4A7C15ull;
@@ -9284,7 +9289,7 @@ index 5b856b6..dc1c327 100644
    uint64_t content = 0;
    const double t_h = prof_ms();
    const bool hashed = !entry || hash_sources_seh(sources.data(), sources.size(), uint32_t(lo), vcount, &content);
-@@ -6145,6 +6640,26 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
+@@ -6145,6 +6645,26 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
      ++g.skipped; ++g.skip_reason[4];
      return;
    }
@@ -9311,7 +9316,7 @@ index 5b856b6..dc1c327 100644
    size_t rect_pos = els.size();  // the position element (for the right-angle corner)
    for (size_t e = 0; e < els.size(); ++e)
      if (els[e].usage == 0 && hfmts[e].kind != HostKind::kRaw && hfmts[e].size >= 8 && rect_pos == els.size()) rect_pos = e;
-@@ -6510,7 +7025,7 @@ void copy_scene_to(RenderTexture* dst) {
+@@ -6510,7 +7030,7 @@ void copy_scene_to(RenderTexture* dst) {
  // the schedule re-anchors after a real hitch).
  void precise_wait_until(double target_ms) {
  #if !defined(_WIN32)
@@ -9320,7 +9325,7 @@ index 5b856b6..dc1c327 100644
    const double now = now_ms();
    if (target_ms - now > ahead) {
      const double ms = target_ms - now - ahead;
-@@ -6658,8 +7173,14 @@ void test_timer() {
+@@ -6658,8 +7178,14 @@ void test_timer() {
    static uint64_t next = 0;
    static double t_prev = 0;  // game seconds at the last look (the windows are timed in game time)
    const double t_now = double(rex::chrono::Clock::QueryGuestTickCount()) / double(rex::chrono::Clock::guest_tick_frequency());
@@ -9337,7 +9342,7 @@ index 5b856b6..dc1c327 100644
    if (phase == 0) {
      for (uint32_t c = 0x82000000u; c < 0x84000000u; c += 0x10000)
        if (readable_seh(c, c + 0xFFFF)) timer_scan_seh(c, 0x10000, cands);
-@@ -8555,6 +9076,7 @@ void present_frame() {
+@@ -8555,6 +9081,7 @@ void present_frame() {
      g_interp.timed[g.slot] = 0;
    }
    if (finished || !g.pending[g.slot]) harvest_queries(g.slot);
@@ -9345,7 +9350,7 @@ index 5b856b6..dc1c327 100644
    g.present_ms[0] = p1 - p0; g.present_ms[1] = p3 - p2; g.present_ms[2] = p4 - p3; g.present_ms[3] = now_ms() - p4;
    g.const_used = 0;
    g.const_dedup.clear();
-@@ -8590,7 +9112,9 @@ void present_frame() {
+@@ -8590,7 +9117,9 @@ void present_frame() {
    // Buffers dropped two or more frames ago are no longer used by the GPU.
    std::erase_if(g.retired_textures, [](const auto& r) {
      if (r.frame + kFrames > g.frames) return false;
@@ -9356,7 +9361,7 @@ index 5b856b6..dc1c327 100644
      return true;
    });
    std::erase_if(g.retired_sets, [](const auto& r) { return r.frame + kFrames <= g.frames; });
-@@ -8614,20 +9138,35 @@ void present_frame() {
+@@ -8614,20 +9143,35 @@ void present_frame() {
    // Textures not drawn for 30 s give back their slot and memory (they decode
    // again if drawn later); ones that could not be prepared are tried again.
    // Kept for good, a long session (car select, a race into its later stages)
@@ -9404,7 +9409,7 @@ index 5b856b6..dc1c327 100644
    g.last_pipe_ms = g.pipe_ms; g.last_tex_ms = g.tex_ms; g.last_pipe_n = g.pipe_n; g.last_tex_n = g.tex_n;
    g.pipe_ms = g.tex_ms = 0; g.pipe_n = g.tex_n = 0; g.tex_requests = 0;
    if ((g.frames % kStatsFrames) == kStatsFrames - 1) {
-@@ -8638,13 +9177,15 @@ void present_frame() {
+@@ -8638,13 +9182,15 @@ void present_frame() {
                           p.bump == UINT64_MAX ? 0.0 : (p.chunk - std::min(p.bump, p.chunk)) / 1048576.0);
      };
      REXKRNL_INFO("ORNATIVE pools: vertex {} ({} entries); index {} ({} entries); upload ring peak {:.1f} of {:.0f} MB, "
@@ -9424,7 +9429,7 @@ index 5b856b6..dc1c327 100644
      g.flushes_600 = 0;
      // Video memory this process uses on the adapter (local: VRAM, or the iGPU's
      // carve-out; non-local: system memory the GPU reads), and the render-target sets.
-@@ -8788,7 +9329,7 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8788,7 +9334,7 @@ void native_depth_resolve(uint32_t dest) {
      g.cmd->copyTextureRegion(RenderTextureCopyLocation::Subresource(r.texture.get(), 0),
                               RenderTextureCopyLocation::PlacedFootprint(g.upload.get(), RenderFormat::R32_FLOAT, 1, 1, 1, 64, off));
      g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(r.texture.get(), RenderTextureLayout::SHADER_READ));
@@ -9433,7 +9438,7 @@ index 5b856b6..dc1c327 100644
      g.bound_fb = nullptr;
      bind_target();
      return;
-@@ -8799,8 +9340,8 @@ void native_depth_resolve(uint32_t dest) {
+@@ -8799,8 +9345,8 @@ void native_depth_resolve(uint32_t dest) {
    // The destination texture's own size (fetch dword 2 at +36), within the
    // depth target: the shadow map is 1024x1024, the scene's depth 1280x720.
    const uint32_t d2 = g32(dest + 36);
@@ -9444,7 +9449,7 @@ index 5b856b6..dc1c327 100644
    if (r.texture && r.span == 0 && r.w == tw && r.h == th && r.content == g.depth_gen && r.depth_src == src)
      return;  // already holds this depth
    if (!r.texture || r.span != 0 || r.w != tw || r.h != th) {  // full size
-@@ -8853,7 +9394,7 @@ void copy_pending_depth(uint32_t dest, ResolvedTexture& r) {
+@@ -8853,7 +9399,7 @@ void copy_pending_depth(uint32_t dest, ResolvedTexture& r) {
    ++g.depth_copies;
    g.cmd->barriers(RenderBarrierStage::GRAPHICS, {RenderTextureBarrier(r.depth_src, RenderTextureLayout::DEPTH_WRITE),
                                                   RenderTextureBarrier(r.texture.get(), RenderTextureLayout::SHADER_READ)});
@@ -9453,7 +9458,7 @@ index 5b856b6..dc1c327 100644
    g.bound_fb = nullptr;
    bind_target();
  }
-@@ -8920,16 +9461,18 @@ uint32_t depth_words_slot(uint32_t dest, ResolvedTexture& r, bool may_commit) {
+@@ -8920,16 +9466,18 @@ uint32_t depth_words_slot(uint32_t dest, ResolvedTexture& r, bool may_commit) {
    if (!ensure_words_pass()) return r.slot;
    const uint32_t ww = r.span == 0 ? r.w : g_scene_w, wh = r.span == 0 ? r.h : g_scene_h;  // the depth's size
    if (!r.words || r.words_w != ww || r.words_h != wh) {
@@ -9478,7 +9483,7 @@ index 5b856b6..dc1c327 100644
    }
    if (r.words_src == r.texture.get() && r.words_span == r.span && r.words_content == r.content) return r.words_slot;
    if (r.words_src != r.texture.get()) {  // a new depth texture: a set for it (the old one may be in flight)
-@@ -9106,21 +9649,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9106,21 +9654,21 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    // full-size 2D destination is the whole target (predicated tiles: the first
    // resolve). A cube map is that size per face.
    const uint32_t d2 = g32(dest + 36);
@@ -9507,7 +9512,7 @@ index 5b856b6..dc1c327 100644
      }
      w = std::min(w, dw - dx);
      h = std::min(h, dh - dy);
-@@ -9139,9 +9682,18 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9139,9 +9687,18 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
      }
    } note_written{r};
    if (r.texture && r.span == 0 && (r.w != dw || r.h != dh || r.cube != cube) && !g.depth_sets.count(dest)) {
@@ -9528,7 +9533,7 @@ index 5b856b6..dc1c327 100644
    }
    if (!r.texture) {
      if (cube) {
-@@ -9154,11 +9706,12 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9154,11 +9711,12 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
      } else {
        r.texture = g.device->createTexture(RenderTextureDesc::Texture2D(dw, dh, 1, kSceneFormat));
      }
@@ -9542,7 +9547,7 @@ index 5b856b6..dc1c327 100644
      const uint32_t d1 = g32(dest + 32), d2 = g32(dest + 36);
      if (const uint32_t base = d1 & 0xFFFFF000u) g.resolved_base[base] = dest;
      REXKRNL_INFO("ORNATIVE resolve destination {:08X}: memory {:08X}, {}x{}{}", dest, d1 & 0xFFFFF000u, (d2 & 0x1FFF) + 1,
-@@ -9224,7 +9777,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
+@@ -9224,7 +9782,7 @@ void native_resolve_copy(uint32_t dest, uint32_t flags, uint32_t src_rect, uint3
    bind_target();
    prof_mark(fmt::format("resolve {:08X}", dest));
    // Test 16: does anything read a 640x360 resolve's memory (the bloom)? Fill it white.
@@ -9551,7 +9556,7 @@ index 5b856b6..dc1c327 100644
      if (const uint32_t mem = g32(dest + 32) & 0xFFFFF000u; mem && readable_seh(mem, mem + 640 * 384 * 4 - 1))
        std::memset(gptr(mem), 0xFF, 640 * 384 * 4);
  }
-@@ -9381,6 +9934,8 @@ void close_open_query() {
+@@ -9381,6 +9939,8 @@ void close_open_query() {
  }
  
  void query_begin(uint32_t object) {
@@ -9560,7 +9565,7 @@ index 5b856b6..dc1c327 100644
    if (!ensure_device() || !ensure_occlusion()) return;
    begin_frame();
    close_open_query();
-@@ -9406,7 +9961,7 @@ void query_begin(uint32_t object) {
+@@ -9406,7 +9966,7 @@ void query_begin(uint32_t object) {
    // Host samples -> the 360's: the guest surface's own sample count
    // (RB_SURFACE_INFO bits 16-17 at +24: the race scene is 4x, the target the
    // sun is tested in 1x) at 1280x720 guest pixels.

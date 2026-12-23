@@ -43,20 +43,36 @@ for so in "$LIBS"/*.so; do
   echo "ok  $n  ($(du -h "$so" | cut -f1); necesita: $("$BIN/llvm-readelf" -d "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | tr '\n' ' '))"
 done
 
-# Plume es el único renderizador: libdxcompiler.so (DXC) es obligatoria, como el resto.
-for f in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so libc++_shared.so libdxcompiler.so; do
+# Plume es el único renderizador: libdxcompiler.so (DXC) es obligatoria, como el resto. libhook_impl.so
+# y libmain_hook.so: las de enganche de libadrenotools (drivers de GPU personalizados).
+for f in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so libc++_shared.so libdxcompiler.so \
+         libferrari_driver.so libhook_impl.so libmain_hook.so; do
   [ -f "$LIBS/$f" ] || mal "falta lib/arm64-v8a/$f"
 done
 
 unzip -l "$APK" > "$W/lista"
 for r in res/ assets/outrun.toml assets/juego/juego-lista.txt assets/juego/default.xex \
-         assets/nativo/native_pipelines.bin assets/nativo/hud/; do
+         assets/nativo/native_pipelines.bin assets/nativo/hud/ \
+         assets/licencias/libadrenotools.txt assets/licencias/liblinkernsbypass.txt; do
   grep -q " $r" "$W/lista" || mal "falta $r en el APK"
 done
 # libmain.so trae el renderizador nativo (sus mensajes ORNATIVE) y el puente con la app.
 "$BIN/llvm-nm" -D --defined-only "$LIBS/libmain.so" 2>/dev/null | grep -q "Java_es_kbretro_ferrari_Nativo_ajustar" \
   || mal "libmain.so sin el puente con la app (Nativo.ajustar)"
 grep -a -q "ORNATIVE scene" "$LIBS/libmain.so" || mal "libmain.so sin el renderizador nativo (Plume)"
+grep -a -q "Driver de GPU: no se pudo cargar" "$LIBS/libmain.so" \
+  || mal "libmain.so sin el cargador de drivers de GPU personalizados (Cargar drivers)"
+# libadrenotools solo en libferrari_driver.so (se abre si hay un driver elegido), nunca en libmain.so:
+# su liblinkernsbypass toca el enlazador al cargarse.
+"$BIN/llvm-nm" -D --defined-only "$LIBS/libferrari_driver.so" 2>/dev/null | grep -q " ferrari_abrir_driver$" \
+  || mal "libferrari_driver.so sin ferrari_abrir_driver"
+grep -a -q "__loader_android_create_namespace" "$LIBS/libferrari_driver.so" \
+  || mal "libferrari_driver.so sin libadrenotools"
+if grep -a -q "__loader_android_create_namespace" "$LIBS/libmain.so"; then
+  mal "libmain.so lleva libadrenotools dentro: debe ir solo en libferrari_driver.so"
+fi
+"$BIN/llvm-nm" -D --defined-only "$LIBS/librexruntime.so" 2>/dev/null | grep -q " rex_vulkan_set_loader_override$" \
+  || mal "librexruntime.so sin rex_vulkan_set_loader_override (parche sdk-android)"
 echo "Plume: sí (libdxcompiler.so, pipelines y HUD)"
 echo "Archivos del juego en el APK: $(grep -c ' assets/juego/' "$W/lista")"
 

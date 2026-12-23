@@ -20,13 +20,15 @@ cmake -S "$ROOT" -B "$BUILD" -G Ninja \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_shared \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 # shellcheck disable=SC2086
-cmake --build "$BUILD" --target outrun rexgpu-xenos -- $KEEP
+# (ferrari_driver, main_hook y hook_impl: libadrenotools y sus bibliotecas de enganche, para los
+# drivers de GPU personalizados; se cargan desde la carpeta de bibliotecas de la app.)
+cmake --build "$BUILD" --target outrun rexgpu-xenos ferrari_driver main_hook hook_impl -- $KEEP
 
 LIBS="$ROOT/android/app/src/main/jniLibs/arm64-v8a"
 rm -rf "$LIBS"; mkdir -p "$LIBS"
 # Solo lo compilado para Android: third_party/rexglue-sdk/out también tiene las de PC
 # (out/linux-amd64, del recompilador de tools/codegen.sh) con los mismos nombres.
-for so in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so; do
+for so in libmain.so librexruntime.so librexgpu-xenos.so libSDL3.so libferrari_driver.so libhook_impl.so libmain_hook.so; do
   f=$(find "$BUILD" "$ROOT/third_party/rexglue-sdk/out/linux-arm64" -name "$so" -type f 2>/dev/null | head -1)
   [ -n "$f" ] || { echo "No se generó $so"; exit 1; }
   cp "$f" "$LIBS/"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Ferrari-Chic: descarga el recomp de OutRun y el SDK ReXGlue en versiones fijas
+# Ferrari-Chic: descarga el recomp de OutRun, el SDK ReXGlue y libadrenotools en versiones fijas
 # y les aplica los parches (los del port de PC, en su orden, y los de Android).
 # Uso: sh tools/fetch_deps.sh        (idempotente: no repite lo ya hecho)
 set -eu
@@ -84,4 +84,11 @@ if [ ! -f "$SDK/.ferrari-parcheado" ]; then
   echo "  SDK: sdk-android (Ferrari-Chic)"
   touch "$SDK/.ferrari-parcheado"
 fi
+
+# --- libadrenotools: drivers de GPU personalizados (lanzador > Cargar drivers) ---
+# Abre Vulkan con un driver de Adreno elegido por el usuario (Turnip de Mesa o uno de Qualcomm más
+# nuevo) en lugar del del sistema. BSD-2 (como liblinkernsbypass, su submódulo).
+ADRENO="$TP/libadrenotools"
+fetch "$ADRENO" https://github.com/bylaws/libadrenotools 8fae8ce254dfc1344527e05301e43f37dea2df80
+retry git -C "$ADRENO" submodule update --init --depth 1
 echo "Dependencias listas en third_party/"

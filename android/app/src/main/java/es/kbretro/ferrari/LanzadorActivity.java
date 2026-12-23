@@ -33,12 +33,14 @@ import java.nio.channels.FileChannel;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** Pantalla de inicio: la ilustración, la BSO y los cinco botones (Jugar, Opciones,
- *  Calidad gráfica, Backup y Salir). Todo se maneja también con el mando. */
+/** Pantalla de inicio: la ilustración, la BSO y los botones (Jugar, Logros, Opciones, Calidad
+ *  gráfica, Cargar drivers, Backup y Salir). Todo se maneja también con el mando. */
 public final class LanzadorActivity extends Activity {
     private static final int ELEGIR_PAQUETE = 1;
-    private static final String[] ICONOS = { "icono_jugar", "icono_logros", "icono_opciones", "icono_graficos", "icono_backup", "icono_salir" };
-    private static final String[] NOMBRES = { "Jugar", "Logros", "Opciones", "Calidad gráfica", "Backup de partidas", "Salir" };
+    private static final String[] ICONOS = { "icono_jugar", "icono_logros", "icono_opciones", "icono_graficos",
+            "icono_drivers", "icono_backup", "icono_salir" };
+    private static final String[] NOMBRES = { "Jugar", "Logros", "Opciones", "Calidad gráfica", "Cargar drivers",
+            "Backup de partidas", "Salir" };
 
     private MediaPlayer bso;
     private TextView estado;
@@ -78,6 +80,8 @@ public final class LanzadorActivity extends Activity {
         fila.setClipToPadding(false);
         fila.setPadding(0, Estilo.dp(this, 12), 0, Estilo.dp(this, 10));
         int lado = Math.min(Estilo.dp(this, 76), Math.round(Math.min(r.width(), r.height()) * 0.175f));
+        // Que quepan todos a lo ancho (en pantallas pequeñas o casi cuadradas, siete a ese tamaño no caben).
+        lado = Math.min(lado, Math.round(Math.max(r.width(), r.height()) * 0.94f / ICONOS.length) - Estilo.dp(this, 16));
         for (int i = 0; i < ICONOS.length; i++) {
             final int n = i;
             ImageButton boton = new ImageButton(this);
@@ -140,7 +144,8 @@ public final class LanzadorActivity extends Activity {
             case 1: startActivity(new Intent(this, LogrosActivity.class)); break;
             case 2: startActivity(new Intent(this, OpcionesActivity.class)); break;
             case 3: startActivity(new Intent(this, OpcionesActivity.class).putExtra(OpcionesActivity.SECCION, 1)); break;
-            case 4: startActivity(new Intent(this, BackupActivity.class)); break;
+            case 4: startActivity(new Intent(this, DriversActivity.class)); break;
+            case 5: startActivity(new Intent(this, BackupActivity.class)); break;
             default: MusicaLanzador.parar(); finishAndRemoveTask(); break;
         }
     }

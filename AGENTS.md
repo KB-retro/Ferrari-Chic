@@ -102,13 +102,31 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
 - Mando táctil = InputDriver más (se mezcla con el mando y el teclado); avisos de botones de Xbox
   siempre (`controller_presence.h`); toques fuera de los botones llegan a SDL (ratón en menús).
 - El proceso `:juego` se cierra al terminar la partida (el runtime no se reinicia en el mismo proceso).
+- Cargar drivers (lanzador; `Drivers.java`, `DriversActivity.java`): un driver de Vulkan propio para
+  Adreno con libadrenotools (BSD-2, de bylaws; commit fijo en `fetch_deps.sh`, con su submódulo
+  liblinkernsbypass). El `.zip` (formato de libadrenotools: `meta.json` con `libraryName`) o la `.so`
+  se sacan planos a `files/driver_gpu/` (interno: no carga de la memoria compartida), de solo
+  lectura, comprobando arm64 y `minApi`. `JuegoActivity` pasa `FERRARI_DRIVER_DIR` (con «/» final:
+  se concatena con el nombre), `FERRARI_DRIVER_LIB`, `FERRARI_DRIVER_NOMBRE` y `FERRARI_HOOK_DIR`
+  (`nativeLibraryDir`: ahí deben estar `libhook_impl.so` y `libmain_hook.so`, por eso
+  `useLegacyPackaging`). `ferrari::AbrirVulkan` (ferrari_android.cpp) abre una vez
+  `libferrari_driver.so` (`native/driver_gpu.cpp`, `ferrari_abrir_driver` →
+  `adrenotools_open_libvulkan`) y prueba que el driver ve alguna GPU (crea y destruye una instancia);
+  si no, el del sistema. libadrenotools va SOLO en esa .so, nunca en libmain.so (el auditor lo
+  comprueba): el constructor de liblinkernsbypass desprotege y recorre el `dlopen` de Bionic al
+  cargarse, y así solo corre cuando hay un driver elegido. Los dos que crean Vulkan usan esa misma biblioteca: el presentador del SDK
+  (`rex_vulkan_set_loader_override`/`rex_vulkan_loader_override`, exportadas de librexruntime;
+  parche sdk-android en `vulkan_instance.cpp`) y Plume (`volkInitializeCustom`, parche
+  plume-android). El registro saca «Driver de GPU: …» y «ORNATIVE GPU …: driver …»
+  (`VkPhysicalDeviceDriverProperties`); el informe de cierre, la línea «Driver de GPU», y su aviso,
+  el botón «Quitar driver». Licencias en `assets/licencias/` (build.gradle.kts).
 - `apk.yml` se lanza a mano o con `[apk]` en el mensaje del commit subido a `desarrollo` (así usa la
   caché de DXC de esa rama). `comprobar.yml` usa ccache para el SDK, nunca para `outrun` (código generado).
 - Gradle baja lo de Maven Central del espejo de Google (`settings.gradle.kts`, antes que
   `mavenCentral()`): Maven Central responde 429 (Too Many Requests) a los runners de GitHub a ratos y
   tumbaba el paso «APK (Gradle)» aun con sus tres intentos.
 
-## Estado (22-12-2026)
+## Estado (23-12-2026)
 - APK completo (~354 MB con el juego) probado por el usuario en Pixel 11, AYN Odin 2 Portal y
   Anbernic RG 477M. En la RG 477M (Mali-G615, pantalla 4:3) salía una barra que destellaba arriba a la
   derecha con las luces: corregido (probablemente) con la invalidación de la memoria de lectura; si
@@ -123,4 +141,5 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   encontrar fallo: descriptores por fotograma, barreras de Plume, copia de constantes, retiro de
   texturas, resolución de profundidad (0 copias), interpolación (estaba en 60). Causa más probable: las
   barreras de memoria que faltaban (arriba): los Oryon reordenan mucho más que los Cortex, como los
-  chips M de Apple. Si sigue con las barreras, el siguiente sospechoso es el driver de la Adreno 830.
+  chips M de Apple. Si sigue con las barreras, el siguiente sospechoso es el driver de la Adreno 830:
+  para probarlo sin tocar el juego está Cargar drivers (v0.1.84: un Qualcomm más nuevo o Turnip).

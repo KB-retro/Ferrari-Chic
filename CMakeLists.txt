@@ -79,6 +79,19 @@ target_sources(outrun PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/native/ferrari_androi
 # imgui ya está dentro de librexruntime.so y una segunda copia tendría otro contexto.
 target_include_directories(outrun PRIVATE "${REXSDK_DIR}/thirdparty/imgui")
 
+# libadrenotools (tools/fetch_deps.sh): drivers de GPU personalizados para Adreno (lanzador >
+# Cargar drivers), en su propia libferrari_driver.so (native/driver_gpu.cpp), que el puente abre
+# solo si hay un driver elegido: liblinkernsbypass hace trucos con el enlazador al cargarse y así no
+# toca a nadie más. Sus bibliotecas de enganche libhook_impl.so y libmain_hook.so van sueltas en el
+# APK (tools/compilar_nativo.sh), donde las busca.
+set(FERRARI_ADRENOTOOLS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libadrenotools")
+if(NOT EXISTS "${FERRARI_ADRENOTOOLS_DIR}/lib/linkernsbypass/CMakeLists.txt")
+    message(FATAL_ERROR "Falta libadrenotools: sh tools/fetch_deps.sh")
+endif()
+add_subdirectory("${FERRARI_ADRENOTOOLS_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/libadrenotools" EXCLUDE_FROM_ALL)
+add_library(ferrari_driver SHARED "${CMAKE_CURRENT_SOURCE_DIR}/native/driver_gpu.cpp")
+target_link_libraries(ferrari_driver PRIVATE adrenotools)
+
 # Plume (renderizador nativo): en PC sus cabeceras de SDL3, imgui y RenderDoc venían del
 # SDK instalado (OUTRUN_SDK_PREFIX); aquí salen del SDK del mismo árbol.
 if(NOT TARGET outrun_native)

@@ -34,6 +34,15 @@ val prepareAssets by tasks.registering(Copy::class) {
         from(repository.resolve("build/juego")) { into("juego") }
         from(repository.resolve("build/juego-lista.txt")) { into("juego") }
     }
+    // libadrenotools (drivers de GPU personalizados) y su liblinkernsbypass, BSD-2: su licencia va con el APK.
+    from(repository.resolve("third_party/libadrenotools/LICENSE")) {
+        into("licencias")
+        rename { "libadrenotools.txt" }
+    }
+    from(repository.resolve("third_party/libadrenotools/lib/linkernsbypass/LICENSE")) {
+        into("licencias")
+        rename { "liblinkernsbypass.txt" }
+    }
     into(layout.buildDirectory.dir("generated/assets"))
 }
 

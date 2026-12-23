@@ -1929,6 +1929,84 @@ index 0f3148e..9bd683f 100644
      }
      if (REXCVAR_GET(vulkan_require_geometry_shader) && !supported_features.geometryShader) {
        REXLOG_WARN(
+diff --git a/src/ui/vulkan/vulkan_instance.cpp b/src/ui/vulkan/vulkan_instance.cpp
+index d87e13f..de67a03 100644
+--- a/src/ui/vulkan/vulkan_instance.cpp
++++ b/src/ui/vulkan/vulkan_instance.cpp
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <atomic>
+ #include <sstream>
+ #include <string>
+ #include <unordered_map>
+@@ -23,6 +24,28 @@
+ 
+ REXCVAR_DEFINE_BOOL(vulkan_log_debug_messages, true, "UI/Vulkan", "Log Vulkan debug messages");
+ 
++#if defined(__ANDROID__)
++#include <dlfcn.h>
++#endif
++
++// Android: a Vulkan library opened by the app in place of the system's loader
++// (Ferrari-Chic: a custom GPU driver through libadrenotools, chosen in the
++// launcher). The app registers the function that opens it before any instance
++// is made; it opens the library once and returns it (null: the system's). The
++// port's renderer (Plume) takes the same library, so both use one driver.
++namespace {
++std::atomic<void* (*)()> g_vulkan_loader_override{nullptr};
++}  // namespace
++
++extern "C" __attribute__((visibility("default"))) void rex_vulkan_set_loader_override(void* (*open)()) {
++  g_vulkan_loader_override.store(open);
++}
++
++extern "C" __attribute__((visibility("default"))) void* rex_vulkan_loader_override() {
++  void* (*open)() = g_vulkan_loader_override.load();
++  return open ? open() : nullptr;
++}
++
+ namespace rex {
+ namespace ui {
+ namespace vulkan {
+@@ -40,15 +63,30 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
+   Functions& ifn = vulkan_instance->functions_;
+ 
+   bool functions_loaded = true;
+-  if (!vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader)) {
+-    REXLOG_ERROR("Failed to load {}", platform::lib_names::kVulkanLoader);
+-    return nullptr;
+-  }
++#if defined(__ANDROID__)
++  void* const app_loader = rex_vulkan_loader_override();
++#else
++  void* const app_loader = nullptr;
++#endif
++  if (app_loader) {
++#if defined(__ANDROID__)
++    ifn.vkGetInstanceProcAddr =
++        reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(app_loader, "vkGetInstanceProcAddr"));
++    ifn.vkDestroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(dlsym(app_loader, "vkDestroyInstance"));
++    functions_loaded = ifn.vkGetInstanceProcAddr && ifn.vkDestroyInstance;
++    REXLOG_INFO("Vulkan: the app's library in place of the system loader (a custom GPU driver)");
++#endif
++  } else {
++    if (!vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader)) {
++      REXLOG_ERROR("Failed to load {}", platform::lib_names::kVulkanLoader);
++      return nullptr;
++    }
+ #define XE_VULKAN_LOAD_LOADER_FUNCTION(name) \
+   functions_loaded &= (ifn.name = vulkan_instance->loader_.GetSymbol<PFN_##name>(#name)) != nullptr;
+-  XE_VULKAN_LOAD_LOADER_FUNCTION(vkGetInstanceProcAddr);
+-  XE_VULKAN_LOAD_LOADER_FUNCTION(vkDestroyInstance);
++    XE_VULKAN_LOAD_LOADER_FUNCTION(vkGetInstanceProcAddr);
++    XE_VULKAN_LOAD_LOADER_FUNCTION(vkDestroyInstance);
+ #undef XE_VULKAN_LOAD_LOADER_FUNCTION
++  }
+   if (!functions_loaded) {
+     REXLOG_ERROR("Failed to get Vulkan loader function pointers");
+     return nullptr;
 diff --git a/src/ui/vulkan/vulkan_presenter.cpp b/src/ui/vulkan/vulkan_presenter.cpp
 index d295c95..d59c619 100644
 --- a/src/ui/vulkan/vulkan_presenter.cpp

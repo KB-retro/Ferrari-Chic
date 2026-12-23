@@ -9,9 +9,12 @@
 //   (filtro de imagen, FPS), igual que ese menú; pc-settings.toml lo escribe la
 //   app y la sesión del menú lo vuelve a leer.
 // - Plume (el renderizador nativo del port de PC) es el único renderizador.
+// - Driver de GPU personalizado (lanzador > Cargar drivers): Vulkan se abre con
+//   libadrenotools y el driver elegido, para el presentador del SDK y para Plume.
 
 #include <jni.h>
 #include <android/log.h>
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <atomic>
@@ -21,6 +24,13 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
+
+// Solo los tipos (las funciones se piden al driver): así no choca con volk.
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES
+#endif
+#include <vulkan/vulkan.h>
 
 #include <rex/audio/audio_system.h>
 #include <rex/chrono/clock.h>
@@ -28,6 +38,7 @@
 #include <rex/input/input.h>
 #include <rex/input/input_driver.h>
 #include <rex/kernel/xam/netplay.h>
+#include <rex/logging.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 
@@ -189,6 +200,89 @@ std::unique_ptr<rex::input::InputDriver> CreateTouchInput() {
 
 extern "C" void rex_set_paused(bool paused);
 
+// SDK (parche sdk-android): la biblioteca de Vulkan que usan su presentador y Plume en lugar del
+// cargador del sistema. `open` se llama la primera vez que alguien pide Vulkan.
+extern "C" void rex_vulkan_set_loader_override(void* (*open)());
+
+namespace ferrari {
+// ¿Ve el driver alguna GPU? Uno que no es para esta Adreno (un Turnip sin soporte para ella) no ve
+// ninguna, y el juego no arrancaría: entonces se usa el del sistema. `gpu`: el nombre que da.
+bool DriverVeGpu(void* lib, std::string& gpu) {
+  const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
+  const auto crear = gipa ? reinterpret_cast<PFN_vkCreateInstance>(gipa(nullptr, "vkCreateInstance")) : nullptr;
+  if (!crear) return false;
+  VkApplicationInfo app{};
+  app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+  app.pApplicationName = "Ferrari-Chic";
+  app.apiVersion = VK_API_VERSION_1_1;
+  VkInstanceCreateInfo ci{};
+  ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+  ci.pApplicationInfo = &app;
+  VkInstance inst = VK_NULL_HANDLE;
+  if (crear(&ci, nullptr, &inst) != VK_SUCCESS || inst == VK_NULL_HANDLE) return false;
+  const auto destruir = reinterpret_cast<PFN_vkDestroyInstance>(gipa(inst, "vkDestroyInstance"));
+  const auto enumerar = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(gipa(inst, "vkEnumeratePhysicalDevices"));
+  const auto propiedades =
+      reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(gipa(inst, "vkGetPhysicalDeviceProperties"));
+  uint32_t n = 1;
+  VkPhysicalDevice dev = VK_NULL_HANDLE;
+  if (!enumerar || enumerar(inst, &n, &dev) < 0) n = 0;  // (VK_INCOMPLETE con más de una: vale)
+  if (n > 0 && dev != VK_NULL_HANDLE && propiedades) {
+    VkPhysicalDeviceProperties p{};
+    propiedades(dev, &p);
+    gpu = p.deviceName;
+  }
+  if (destruir) destruir(inst, nullptr);
+  return n > 0 && dev != VK_NULL_HANDLE;
+}
+
+// Driver de GPU personalizado (lanzador > Cargar drivers; Drivers.java). La app deja en el entorno,
+// antes de arrancar el juego: FERRARI_DRIVER_DIR (la carpeta del driver en el almacenamiento interno,
+// con «/» al final), FERRARI_DRIVER_LIB (su biblioteca), FERRARI_DRIVER_NOMBRE (para el registro) y
+// FERRARI_HOOK_DIR (nativeLibraryDir, con las bibliotecas de enganche de libadrenotools:
+// libhook_impl.so y libmain_hook.so). libadrenotools abre una copia del cargador de Vulkan del
+// sistema que carga ese driver en lugar del de Adreno. libadrenotools está en libferrari_driver.so
+// (native/driver_gpu.cpp), que solo se abre aquí. Una sola vez; si no se puede, el del sistema.
+void* AbrirVulkan() {
+  static void* lib = nullptr;
+  static std::once_flag una_vez;
+  std::call_once(una_vez, [] {
+    const char* dir = std::getenv("FERRARI_DRIVER_DIR");
+    const char* so = std::getenv("FERRARI_DRIVER_LIB");
+    const char* enganches = std::getenv("FERRARI_HOOK_DIR");
+    if (!dir || !*dir || !so || !*so || !enganches || !*enganches) return;
+    const char* nombre = std::getenv("FERRARI_DRIVER_NOMBRE");
+    if (!nombre || !*nombre) nombre = so;
+    void* h = nullptr;
+    if (void* m = dlopen("libferrari_driver.so", RTLD_NOW | RTLD_LOCAL)) {
+      using Abrir = void* (*)(const char*, const char*, const char*);
+      if (const auto abrir = reinterpret_cast<Abrir>(dlsym(m, "ferrari_abrir_driver"))) h = abrir(enganches, dir, so);
+    } else {
+      const char* e = dlerror();
+      REXLOG_WARN("Driver de GPU: no se pudo abrir libferrari_driver.so: {}", e ? e : "?");
+    }
+    std::string gpu;
+    if (h && !DriverVeGpu(h, gpu)) {
+      // (Se queda abierto sin usar: cerrar un driver que ya creó una instancia no es seguro.)
+      REXLOG_WARN("Driver de GPU: {} no ve ninguna GPU en este móvil: se usa el del sistema", nombre);
+      __android_log_print(ANDROID_LOG_WARN, "Ferrari", "Driver de GPU: %s no ve ninguna GPU", nombre);
+      return;
+    }
+    if (h) {
+      REXLOG_INFO("Driver de GPU: {} ({}{}), con libadrenotools: {}", nombre, dir, so, gpu);
+      __android_log_print(ANDROID_LOG_INFO, "Ferrari", "Driver de GPU: %s (%s%s): %s", nombre, dir, so,
+                          gpu.c_str());
+    } else {
+      REXLOG_WARN("Driver de GPU: no se pudo cargar {} ({}{}): se usa el del sistema", nombre, dir, so);
+      __android_log_print(ANDROID_LOG_WARN, "Ferrari", "Driver de GPU: no se pudo cargar %s (%s%s)", nombre,
+                          dir, so);
+    }
+    lib = h;
+  });
+  return lib;
+}
+}  // namespace ferrari
+
 extern "C" int rex_decode_xma_to_wav(const char* xma_path, const char* wav_path);
 
 extern "C" {
@@ -205,6 +299,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     env->DeleteLocalRef(local);
   }
   if (env->ExceptionCheck()) env->ExceptionClear();
+  // Antes de que nadie abra Vulkan (el juego arranca después, en el hilo de SDL).
+  rex_vulkan_set_loader_override(&ferrari::AbrirVulkan);
   __android_log_print(ANDROID_LOG_INFO, "Ferrari", "libmain cargada");
   return JNI_VERSION_1_6;
 }

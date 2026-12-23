@@ -109,18 +109,30 @@ final class Errores {
         } catch (IOException e) {
             resumen = "No se pudo montar el informe: " + e.getMessage();
         }
+        final Drivers.Info driver = Drivers.actual(a);
+        if (driver != null) {
+            resumen = "Con el driver de GPU " + driver.titulo() + " cargado: si el juego se cierra con él, "
+                    + "quítalo (botón «Quitar driver» o Cargar drivers).\n\n" + resumen;
+        }
         TextView t = Estilo.texto(a, "La última partida se cerró de golpe.\n\n" + resumen, 13, Estilo.TEXTO, false);
         t.setTextIsSelectable(true);
         int p = Estilo.dp(a, 18);
         t.setPadding(p, p / 2, p, 0);
         ScrollView sv = new ScrollView(a);
         sv.addView(t);
-        new AlertDialog.Builder(a)
+        AlertDialog.Builder aviso = new AlertDialog.Builder(a)
                 .setTitle("El juego se cerró")
                 .setView(sv)
                 .setPositiveButton("Compartir informe", (x, y) -> compartir(a, informe))
-                .setNegativeButton("Cerrar", null)
-                .show();
+                .setNegativeButton("Cerrar", null);
+        if (driver != null) {
+            aviso.setNeutralButton("Quitar driver", (x, y) -> {
+                Drivers.eliminar(a);
+                android.widget.Toast.makeText(a, "Driver quitado: el juego usará el del sistema",
+                        android.widget.Toast.LENGTH_LONG).show();
+            });
+        }
+        aviso.show();
     }
 
     /** Desde Opciones: el registro de la última partida (se cerrara bien o no), para
@@ -186,7 +198,9 @@ final class Errores {
             }
             w.write("Móvil: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android "
                     + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), "
-                    + (android.os.Build.VERSION.SDK_INT >= 31 ? android.os.Build.SOC_MODEL : android.os.Build.HARDWARE) + "\n\n");
+                    + (android.os.Build.VERSION.SDK_INT >= 31 ? android.os.Build.SOC_MODEL : android.os.Build.HARDWARE) + "\n");
+            Drivers.Info driver = Drivers.actual(c);
+            w.write("Driver de GPU: " + (driver == null ? "el del sistema" : driver.titulo() + " (Cargar drivers)") + "\n\n");
             if (fJava != null) w.write("==== Fallo de Java ====\n" + fJava + "\n\n");
             final int max = completo ? 20000 : 400;
             for (File f : registros(Ajustes.carpeta(c), desde)) {
