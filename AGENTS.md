@@ -79,8 +79,11 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   no se tocan (si se tocan, salen manchas en el relleno de los números); fuera de los bordes solo se
   quita el halo de la máscara de enfoque. Medido con el arte HD reducido y vuelto a ampliar, visto a
   1080p, con y sin DXT: un tercio menos de error que el Nítido anterior y mejor en las seis hojas.
-  Mismo coste aproximado y sin un búfer más (las texturas se hacen varias a la vez, cada una en su
-  hilo). El modo HD usa lo mismo en lo que no tiene arte. Un algoritmo no inventa el detalle del arte
+  Tarda menos que el Nítido anterior (el desenfoque vertical de la máscara va por filas, no por
+  columnas: era la mitad del tiempo) y sin un búfer más. Cada hoja se hace en su hilo, pero
+  `BuildGate` deja como mucho dos a la vez: cada una pica en ~200 MB (2048×2048) y un núcleo, y todas
+  las de un circuito juntas pasaban del giga y ocupaban todos los núcleos, el del juego también, al
+  empezar la carrera. El modo HD usa lo mismo en lo que no tiene arte. Un algoritmo no inventa el detalle del arte
   HD: lo que da es bordes limpios.
 - Barreras de memoria del juego (parche del SDK, codegen): el recompilador traducía `sync`, `lwsync`
   y `eieio` del PowerPC como nada («x86 ya ordena la memoria») y no conocía `isync`. ARM reordena
@@ -88,7 +91,8 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   liberado antes que lo escrito dentro, o una marca antes que los datos que anuncia (listas de dibujo
   leídas a medio hacer durante un fotograma). Ahora el código generado llama a `REX_SYNC()`,
   `REX_LWSYNC()`, `REX_EIEIO()` y `REX_ISYNC()` (definidas en `init_h.inja`): `dmb ish`, `dmb ish`,
-  `dmb ishst` y `dmb ishld` en arm64; nada en x86. Los accesos a memoria del juego ya eran `volatile`
+  `dmb ish` y `dmb ishld` en arm64; nada en x86. (`eieio` ordena también las lecturas de E/S y de la
+  memoria de la GPU, no solo las escrituras: `dmb ishst` se quedaba corto; es rara, no cuesta.) Los accesos a memoria del juego ya eran `volatile`
   (eso solo frena al compilador, no al procesador). Las atómicas del kernel del SDK (cerrojos,
   secciones críticas) ya estaban bien en ARM.
 - Relay online (`tools/relay/outrun_relay.py`): límites por IP y de difusiones, datos solo desde la

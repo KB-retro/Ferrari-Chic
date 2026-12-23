@@ -161,7 +161,7 @@ index 50638d6..15cf662 100644
  namespace rex {
  namespace ui {
 diff --git a/resources/templates/codegen/init_h.inja b/resources/templates/codegen/init_h.inja
-index 8449a0b..1e57355 100644
+index 8449a0b..08f939a 100644
 --- a/resources/templates/codegen/init_h.inja
 +++ b/resources/templates/codegen/init_h.inja
 @@ -124,6 +124,27 @@ extern PPCFuncMapping PPCFuncMappings[];
@@ -180,7 +180,7 @@ index 8449a0b..1e57355 100644
 +#if defined(__aarch64__)
 +#define REX_SYNC() __asm__ __volatile__("dmb ish" ::: "memory")    // all orders
 +#define REX_LWSYNC() __asm__ __volatile__("dmb ish" ::: "memory")  // all but store -> load
-+#define REX_EIEIO() __asm__ __volatile__("dmb ishst" ::: "memory") // store -> store
++#define REX_EIEIO() __asm__ __volatile__("dmb ish" ::: "memory")   // all orders (I/O, GPU memory)
 +#define REX_ISYNC() __asm__ __volatile__("dmb ishld" ::: "memory") // load -> later accesses
 +#else
 +#define REX_SYNC() ((void)0)
@@ -193,7 +193,7 @@ index 8449a0b..1e57355 100644
  // MMIO
  //=============================================================================
 diff --git a/resources/templates/test/ppc_config_h.inja b/resources/templates/test/ppc_config_h.inja
-index f2c2d62..ea08e11 100644
+index f2c2d62..3397f0f 100644
 --- a/resources/templates/test/ppc_config_h.inja
 +++ b/resources/templates/test/ppc_config_h.inja
 @@ -82,6 +82,19 @@
@@ -204,7 +204,7 @@ index f2c2d62..ea08e11 100644
 +#if defined(__aarch64__)
 +#define REX_SYNC() __asm__ __volatile__("dmb ish" ::: "memory")
 +#define REX_LWSYNC() __asm__ __volatile__("dmb ish" ::: "memory")
-+#define REX_EIEIO() __asm__ __volatile__("dmb ishst" ::: "memory")
++#define REX_EIEIO() __asm__ __volatile__("dmb ish" ::: "memory")
 +#define REX_ISYNC() __asm__ __volatile__("dmb ishld" ::: "memory")
 +#else
 +#define REX_SYNC() ((void)0)
@@ -413,10 +413,10 @@ index 24894f2..1e0ca1e 100644
  bool build_cctpl(BuilderContext& ctx);
  bool build_cctpm(BuilderContext& ctx);
 diff --git a/src/codegen/builders/system.cpp b/src/codegen/builders/system.cpp
-index b2d70f5..ff5a3ce 100644
+index b2d70f5..f453d37 100644
 --- a/src/codegen/builders/system.cpp
 +++ b/src/codegen/builders/system.cpp
-@@ -30,21 +30,34 @@ bool build_attn(BuilderContext& ctx) {
+@@ -30,21 +30,35 @@ bool build_attn(BuilderContext& ctx) {
    return true;
  }
  
@@ -445,7 +445,8 @@ index b2d70f5..ff5a3ce 100644
  bool build_eieio(BuilderContext& ctx) {
 -  // Enforce in-order execution of I/O, x86 has strong ordering so this is a no-op
 -  (void)ctx;
-+  // Stores (and I/O) in order: earlier stores seen before later ones.
++  // Accesses to I/O and the GPU's memory in order, loads as well as stores
++  // (dmb ishst would order only stores). Rare in a game: a full barrier.
 +  ctx.println("\tREX_EIEIO();");
 +  return true;
 +}
