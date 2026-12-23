@@ -39,8 +39,9 @@ llevado a Android arm64: la `default.xex` de Xbox 360 traducida a C++ con
 
 ### En partida
 
-- **Plume**, el renderizador nativo del port de PC: HUD HD, MSAA, filtrado anisotrópico,
-  nitidez AMD CAS o FSR 1 y la imagen fiel al original. Los shaders se traducen en el móvil
+- **Plume**, el renderizador nativo del port de PC: MSAA, filtrado anisotrópico, nitidez AMD
+  CAS o FSR 1 y la imagen fiel al original. El HUD, a elegir: Original, **Nítido** (todo el HUD
+  ampliado con bordes limpios, sin tocar los degradados), HD (el del port de PC) o sin HUD. Los shaders se traducen en el móvil
   la primera vez (la primera carrera puede dar tirones) y se guardan. El renderizador clásico
   (Xenos emulado) sigue disponible en **Calidad gráfica**.
 - **Controles táctiles de carrera**: ◀ ▶ (o inclinar el móvil), GAS, FRENO, Ⓐ, Ⓑ, START,
@@ -82,8 +83,9 @@ generado se guardan en el repositorio ni en la caché de Actions.
 | Ruta | Qué es |
 |---|---|
 | `tools/fetch_deps.sh` | Descarga el recomp (CaiusCodes, 0.9.3a), ReXGlue v0.9.0 y libadrenotools en commits fijos y aplica los parches del port de PC y los de Android |
-| `tools/patches/sdk-android.patch` | ReXGlue en Android: superficie `ANativeWindow`, fibras aarch64 sin `ucontext`, `SDL_main`, SDL3 compartido, rutas de la app |
-| `tools/patches/outrun-android.patch` | El recomp como `libmain.so`, carpetas de la app y fuente Roboto |
+| `tools/patches/sdk-android.patch` | ReXGlue en Android: superficie `ANativeWindow`, fibras aarch64 sin `ucontext`, `SDL_main`, SDL3 compartido, rutas de la app, barreras de memoria de ARM en el código traducido (`sync`, `lwsync`, `eieio` e `isync` como `dmb`) y Vulkan con el driver de Cargar drivers |
+| `tools/patches/outrun-android.patch` | El recomp como `libmain.so`, carpetas de la app, fuente Roboto y el HUD Nítido del renderizador nativo |
+| `tools/patches/plume-android.patch` | Plume en GPU de móvil: borrados dentro del render pass (TBDR), caché de estado en la lista de comandos y Vulkan con el driver de Cargar drivers |
 | `tools/descargar.sh`, `tools/preparar_juego.py` | Descargan el paquete de Drive y sacan la `default.xex` (con el extractor STFS del port de PC) |
 | `tools/codegen.sh` | Compila `rexglue` para el PC que compila y traduce la xex a C++ |
 | `tools/compilar_nativo.sh` | Compila con el NDK `libmain.so`, `librexruntime.so`, `librexgpu-xenos.so`, `libSDL3.so` (y Plume si hay DXC) y libadrenotools (`libferrari_driver.so` y sus enganches `libhook_impl.so` y `libmain_hook.so`) |
