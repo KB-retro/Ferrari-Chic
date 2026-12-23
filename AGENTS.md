@@ -142,4 +142,4 @@ CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp 0.9.3a (`7666910`) sobre ReXGlue 
   texturas, resolución de profundidad (0 copias), interpolación (estaba en 60). Causa más probable: las
   barreras de memoria que faltaban (arriba): los Oryon reordenan mucho más que los Cortex, como los
   chips M de Apple. Si sigue con las barreras, el siguiente sospechoso es el driver de la Adreno 830:
-  para probarlo sin tocar el juego está Cargar drivers (v0.1.85: un Qualcomm más nuevo o Turnip).
+  para probarlo sin tocar el juego está Cargar drivers (v0.1.86: un Qualcomm más nuevo o Turnip).
